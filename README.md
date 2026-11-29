@@ -13,7 +13,7 @@
    ```
 
 2. 在 DeepSeek Harness 打开安装命令提示的工作区，新建会话。
-3. 发送「使用 shenghui-gesture-studio Skill，将声绘原样复刻到 `shenghui-demo` 并启动本地预览。」
+3. 在输入框选中 `/shenghui-gesture-studio`，接着发送「将声绘原样复刻到 `shenghui-demo` 并启动本地预览。」
 4. 打开会话返回的预览链接，点「进入圣诞舞台」或直接打开 `#studio`。想用手势时，点「开启摄像头」并授权。
 
 安装位置是工作区的 `.dsh/skills/shenghui-gesture-studio`。在 Git 工作区的子目录运行时，安装命令会找到仓库根目录。使用相同工作区新开会话即可发现 Skill。 [DeepSeek Harness 技能发现规则](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/skills.zh.md)
