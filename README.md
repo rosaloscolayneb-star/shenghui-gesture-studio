@@ -1,6 +1,6 @@
 # 声绘 · 圣诞手势音乐
 
-这是 Codex 制作的「声绘」网页及 DeepSeek Harness 复刻 Skill。舞台包含节拍粒子树、五指弹奏和摄像头雪境。Skill 携带相同的网页源码、生成后的静态站点和手势模型，首次运行就能复刻现有版本。
+这是 Codex 制作的「声绘」网页及 DeepSeek Harness 复刻 Skill。舞台包含节拍粒子树、四指弹奏、指距滑音和摄像头雪境。Skill 携带相同的网页源码、生成后的静态站点和手势模型，首次运行就能复刻现有版本。
 
 [打开线上「声绘」](https://shenghui-studio-demo.k-zeus.chatgpt.site/#studio)
 

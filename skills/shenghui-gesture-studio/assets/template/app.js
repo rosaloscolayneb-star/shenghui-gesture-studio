@@ -8,8 +8,8 @@
     instrument: { hint: '按住画面，左右调音量、上下调音高', live: '左手合拢静音 · 右手张开升高音', surface: '按住回车演奏，A S D F 打鼓' },
     video: { hint: '移动鼠标擦雾 · 按住蓄雪，松开发射', live: '食指擦雾 · 握拳蓄雪 · 张掌发射', surface: '按住回车蓄雪，松开发射' },
   };
-  const fingerHints = { hint: '点琴键或按数字键 1–5 试弹', live: '伸出手指发声 · 多指可以合奏', surface: '按回车试音，数字键 1 到 5 弹奏' };
-  const fingerIntervals = [0, 2, 4, 7, 9];
+  const fingerHints = { hint: '点琴键或按数字键 1–4 试弹', live: '伸出食指到小指 · 多指可以合奏', surface: '按回车试音，数字键 1 到 4 弹奏' };
+  const fingerIntervals = [0, 2, 4, 7];
   const bellPhrase = [2, 2, 2, 2, 2, 2, 2, 3, 0, 1, 2];
   const fingerFlashDuration = 230;
   const app = byId('app');
@@ -71,7 +71,7 @@
   let melodyPosition = null;
   let fingerInputRevision = 0;
   const heldFingerNotes = new Map();
-  const keyFlashUntil = new Float64Array(5);
+  const keyFlashUntil = new Float64Array(fingerIntervals.length);
   let cameraState = 'off';
   let beat = false;
   let beatRequested = false;
@@ -369,6 +369,7 @@
   }
 
   function triggerPad(track) {
+    if (mode !== 'instrument' || instrumentMode !== 'glide') return;
     void audio.tap(track).catch(() => notice('无法发声，请再点击鼓垫。', { error: true }));
     const pad = pads[track];
     if (pad) {
@@ -631,18 +632,19 @@
     let onsets = 0;
     for (const [hand, root] of [[left, 55], [right, 67]]) {
       if (!hand) continue;
-      for (const [finger, interval] of fingerIntervals.entries()) {
-        const key = hand.trackId * fingerIntervals.length + finger;
+      for (const [keyIndex, interval] of fingerIntervals.entries()) {
+        const finger = keyIndex + 1;
+        const key = hand.trackId * fingerIntervals.length + keyIndex;
         const active = Boolean(hand.fingerMask & (1 << finger));
-        fingers.push({ hand, finger, active, note: fingerNotes[finger] });
+        fingers.push({ hand, finger, active, note: fingerNotes[keyIndex] });
         if (!active) {
           heldFingerNotes.delete(key);
           continue;
         }
         if (!heldFingerNotes.has(key)) {
           if (!audio.fingerNote(root + interval)) continue;
-          onsets |= 1 << finger;
-          keyFlashUntil[finger] = now + fingerFlashDuration;
+          onsets |= 1 << keyIndex;
+          keyFlashUntil[keyIndex] = now + fingerFlashDuration;
         }
         heldFingerNotes.set(key, now);
       }
@@ -659,6 +661,9 @@
     const left = cameraHand.hands.find((hand) => hand !== right && hand.side === 'left')
       ?? (screenLeft === right ? screenRight : screenLeft);
     if (instrumentMode === 'fingers') return playFingers(left, right, now, motion.speed);
+    if (cameraHand.fresh) {
+      for (const pad of cameraHand.pads ?? []) triggerPad(pad);
+    }
     const active = Boolean(pointer.down || (left && right && !left.fist && !right.fist));
     const opening = !active ? 0 : pointer.down ? pointer.x : clamp((left.pinch - 0.08) / 0.64);
     const volume = opening ** 1.35;
@@ -781,8 +786,8 @@
     } else {
       instrumentMetrics = playInstrument(cameraHand, now);
       if (pointer.down) control = pointer;
-      if (cameraState === 'ready' && instrumentMode === 'fingers' && !cameraHand.hands.length) hint = '让手掌面对镜头，再伸出任意手指';
-      if (cameraState === 'ready' && instrumentMode === 'glide' && cameraHand.hands.length < 2 && !pointer.down) hint = '请将双手的拇指与食指对准镜头';
+      if (cameraState === 'ready' && instrumentMode === 'fingers' && !cameraHand.hands.length) hint = '手掌朝镜头，伸出食指到小指中的任意一根';
+      if (cameraState === 'ready' && instrumentMode === 'glide' && cameraHand.hands.length < 2 && !pointer.down) hint = '单手可以敲底鼓 · 双手入镜可控制滑音';
     }
 
     const metrics = audio.analyze();
@@ -803,7 +808,7 @@
     if (burst === 0 && launch && renderer.lastLaunchId === launch.id) launch = null;
     if (mode === 'instrument' && instrumentMode === 'fingers') {
       fingerKeys.forEach((key, finger) => key.classList.toggle('flash', now < keyFlashUntil[finger]
-        || instrumentMetrics.fingers.some((item) => item.finger === finger && item.active)));
+        || instrumentMetrics.fingers.some((item) => item.finger === finger + 1 && item.active)));
     }
     if (now - lastUI > 54) {
       if (mode === 'video' && bellTargets[bellHits] && !bellInFlight && snowGrip?.confirmed && renderer.bellAimReady) {
@@ -995,7 +1000,7 @@
       return;
     }
     if (mode === 'instrument' && instrumentMode === 'fingers') {
-      void triggerFingerKey(Math.min(4, Math.floor(pointer.x * 5)));
+      void triggerFingerKey(Math.min(fingerKeys.length - 1, Math.floor(pointer.x * fingerKeys.length)));
       return;
     }
     surface.setPointerCapture(event.pointerId);
@@ -1067,15 +1072,18 @@
     }
     if (event.defaultPrevented || event.target.closest?.('input, textarea, select, [contenteditable]') || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
     if (mode !== 'instrument' || !stageVisible || event.key.length !== 1) return;
-    const finger = '12345'.indexOf(event.key);
+    const finger = '1234'.indexOf(event.key);
     if (instrumentMode === 'fingers' && finger >= 0) {
       event.preventDefault();
       void triggerFingerKey(finger);
       return;
     }
-    if (event.target.closest?.('button')) return;
+    if (instrumentMode !== 'glide') return;
     const pad = 'asdf'.indexOf(event.key.toLowerCase());
-    if (pad >= 0) triggerPad(pad);
+    if (pad >= 0) {
+      event.preventDefault();
+      triggerPad(pad);
+    }
   });
   updateControls();
   requestFrame();

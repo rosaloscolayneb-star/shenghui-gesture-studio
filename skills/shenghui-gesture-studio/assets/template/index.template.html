@@ -104,20 +104,19 @@
           </div>
           <div class="instrument-tools" data-mode-tools="instrument" hidden>
             <div class="instrument-switch" role="group" aria-label="演奏方式">
-              <button class="utility" type="button" data-instrument-style="fingers" aria-pressed="true">五指弹奏</button>
+              <button class="utility" type="button" data-instrument-style="fingers" aria-pressed="true">四指弹奏</button>
               <button class="utility" type="button" data-instrument-style="glide" aria-pressed="false">指距滑音</button>
             </div>
-            <div id="finger-keys" class="finger-keys" role="group" aria-label="五指琴键">
-              <button data-finger-key="0" type="button" title="数字键 1"><b>do</b><span>拇指</span></button>
-              <button data-finger-key="1" type="button" title="数字键 2"><b>lai</b><span>食指</span></button>
-              <button data-finger-key="2" type="button" title="数字键 3"><b>mi</b><span>中指</span></button>
-              <button data-finger-key="3" type="button" title="数字键 4"><b>sol</b><span>无名指</span></button>
-              <button data-finger-key="4" type="button" title="数字键 5"><b>la</b><span>小指</span></button>
+            <div id="finger-keys" class="finger-keys" role="group" aria-label="四指琴键">
+              <button data-finger-key="0" type="button" title="数字键 1"><b>do</b><span>食指</span></button>
+              <button data-finger-key="1" type="button" title="数字键 2"><b>lai</b><span>中指</span></button>
+              <button data-finger-key="2" type="button" title="数字键 3"><b>mi</b><span>无名指</span></button>
+              <button data-finger-key="3" type="button" title="数字键 4"><b>sol</b><span>小指</span></button>
             </div>
             <button class="utility melody-toggle" id="melody-toggle" type="button" aria-controls="melody-score" aria-expanded="false">跟弹《铃儿响叮当》</button>
             <button class="utility" id="melody-replay" type="button" hidden>再弹一次</button>
             <div id="drum-pads" class="drum-pads" role="group" aria-label="键盘鼓垫" hidden>
-              <button data-pad="0" type="button" title="快捷键 A">底鼓</button><button data-pad="1" type="button" title="快捷键 S">军鼓</button><button data-pad="2" type="button" title="快捷键 D">拍手</button><button data-pad="3" type="button" title="快捷键 F">踩镲</button>
+              <button data-pad="0" type="button" title="快捷键 A，或用拇指轻碰中指">底鼓</button><button data-pad="1" type="button" title="快捷键 S">军鼓</button><button data-pad="2" type="button" title="快捷键 D">拍手</button><button data-pad="3" type="button" title="快捷键 F">踩镲</button>
             </div>
           </div>
           <div class="snow-tools" data-mode-tools="video" role="group" aria-label="雪境效果" hidden>
@@ -148,7 +147,7 @@
             <div class="mode-guide" data-mode-guide="music"><span><b>张掌</b> 散开</span><span><b>握拳</b> 聚合</span><span><b>捏合</b> 查看明信片</span><span><b>移动手掌</b> 旋转</span></div>
             <div class="mode-guide" data-mode-guide="instrument" hidden>
               <div class="instrument-guide" data-instrument-guide="fingers"><span><b>伸指</b> 发声</span><span><b>收回再伸</b> 重弹</span><span><b>多指同时伸出</b> 合奏</span></div>
-              <div class="instrument-guide" data-instrument-guide="glide" hidden><span><b>左手拇指与食指</b> 张开渐响</span><span><b>右手拇指与食指</b> 张开升音</span><span><b>左手合拢</b> 静音</span></div>
+              <div class="instrument-guide" data-instrument-guide="glide" hidden><span><b>左手拇指与食指</b> 张开渐响</span><span><b>右手拇指与食指</b> 张开升音</span><span><b>拇指轻碰中指</b> 敲底鼓</span><span><b>左手拇指与食指合拢</b> 静音</span></div>
             </div>
             <div class="mode-guide" data-mode-guide="video" hidden><span><b>食指</b> 擦雾</span><span><b>握拳</b> 蓄雪</span><span><b>握得越久</b> 雪球越大</span><span><b>张掌</b> 发射</span></div>
           </section>

@@ -36,33 +36,9 @@
     return Math.min((cosine - 0.55) / 0.2, (reach - 0.08) / 0.08);
   }
 
-  function thumbReach(points, scale, contact) {
-    if (contact <= 0.16) return -1;
-    const [, base, knuckle, joint, tip, index] = points;
-    const pinky = points[17];
-    const sideways = Math.min(
-      (distance(tip, index) / scale - 0.45) / 0.14,
-      (distance(tip, points[9]) / scale - 0.56) / 0.15,
-      (distance(tip, knuckle) / scale - 0.29) / 0.12,
-    );
-    // An upright thumb can point along the index side while staying close to its knuckle.
-    const radialX = index.x - pinky.x;
-    const radialY = index.y - pinky.y;
-    const radialZ = index.z - pinky.z;
-    const radialOffset = ((tip.x - index.x) * radialX + (tip.y - index.y) * radialY + (tip.z - index.z) * radialZ)
-      / Math.max(Math.hypot(radialX, radialY, radialZ) * scale, 1e-8);
-    const distalReach = (distance(tip, base) - distance(joint, base)) / scale;
-    const upright = Math.min(
-      (radialOffset - 0.015) / 0.10,
-      (jointAlignment(knuckle, joint, tip) - 0.55) / 0.25,
-      (distalReach - 0.07) / 0.12,
-    );
-    return contact <= 0.25 && upright <= 0 ? -1 : Math.max(sideways, upright);
-  }
-
   function settleFingers(track, reaches, timestamp, tracked) {
     for (let finger = 0; finger < reaches.length; finger += 1) {
-      const bit = 1 << finger;
+      const bit = 1 << (finger + 1);
       const raised = reaches[finger] > (track.fingerMask & bit ? -0.28 : 0);
       if (raised !== Boolean(track.fingerCandidates & bit)) {
         track.fingerCandidates ^= bit;
@@ -107,7 +83,7 @@
       pinchY: clamp((landmarks[4].y + landmarks[8].y) * 0.5),
       pinch: clamp((contacts[0] - 0.15) / 1.35),
       thumbDistance: contacts[0], nearestFinger, fingerDistance: contacts[nearestFinger],
-      reaches: [thumbReach(metric, scale, contacts[nearestFinger]), ...reaches],
+      reaches,
       landmarks: landmarks.map(({ x, y, z }) => ({ x: 1 - x, y, z })),
     };
   }
@@ -464,7 +440,7 @@
           lastSeen: timestamp, pose: 'idle', candidate: 'idle', poseSince: timestamp,
           pinched: false, pinchCandidateSince: null,
           contact: -1, pendingContact: -1, contactSince: timestamp,
-          fingerMask: 0, fingerCandidates: 0, fingerChangedAt: new Float64Array(5),
+          fingerMask: 0, fingerCandidates: 0, fingerChangedAt: new Float64Array(fingers.length),
         };
         const elapsed = timestamp - track.lastSeen;
         const palmTravel = Math.hypot(hand.x - track.x, hand.y - track.y);
@@ -489,10 +465,11 @@
         const newPinch = pinched && !track.pinched;
         track.pinched = pinched;
 
-        const contact = hand.fingerDistance < 0.25 && hand.pose !== 'fist' ? hand.nearestFinger : -1;
+        const contactLimit = hand.nearestFinger === track.contact ? 0.33 : 0.25;
+        const contact = hand.fingerDistance < contactLimit && hand.pose !== 'fist' ? hand.nearestFinger : -1;
         if (track.pendingContact !== contact) { track.pendingContact = contact; track.contactSince = timestamp; }
         let pad = -1;
-        if (timestamp - track.contactSince >= 36 && track.contact !== contact) { track.contact = contact; pad = contact; }
+        if (timestamp - track.contactSince >= 27 && track.contact !== contact) { track.contact = contact; pad = contact; }
 
         current.push({ track, poseChanged, newPinch, pad });
       });
@@ -515,14 +492,15 @@
         landmarks: track.landmarks, fingerMask: track.fingerMask,
       }));
       this.lastResult = { ...empty, ...hands[0], hands, active: true };
-      const secondaryPad = ordered.length > 1 ? ordered.find(({ track }) => track.side === 'left')?.pad ?? -1 : -1;
+      // The index controls the glide. Thumb-to-middle contact is the kick gesture on either hand.
+      const kick = current.some(({ pad }) => pad === 1);
       return {
         ...this.lastResult,
         newOpen: primary.poseChanged && hands[0].open,
         newFist: primary.poseChanged && hands[0].fist,
         newPoint: primary.poseChanged && hands[0].point,
         newPinch: primary.newPinch,
-        pads: secondaryPad >= 0 ? [secondaryPad] : empty.pads,
+        pads: kick ? [0] : empty.pads,
         fresh: true,
       };
     }

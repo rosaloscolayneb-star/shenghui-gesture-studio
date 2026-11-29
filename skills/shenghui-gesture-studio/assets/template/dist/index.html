@@ -557,20 +557,19 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
           </div>
           <div class="instrument-tools" data-mode-tools="instrument" hidden>
             <div class="instrument-switch" role="group" aria-label="演奏方式">
-              <button class="utility" type="button" data-instrument-style="fingers" aria-pressed="true">五指弹奏</button>
+              <button class="utility" type="button" data-instrument-style="fingers" aria-pressed="true">四指弹奏</button>
               <button class="utility" type="button" data-instrument-style="glide" aria-pressed="false">指距滑音</button>
             </div>
-            <div id="finger-keys" class="finger-keys" role="group" aria-label="五指琴键">
-              <button data-finger-key="0" type="button" title="数字键 1"><b>do</b><span>拇指</span></button>
-              <button data-finger-key="1" type="button" title="数字键 2"><b>lai</b><span>食指</span></button>
-              <button data-finger-key="2" type="button" title="数字键 3"><b>mi</b><span>中指</span></button>
-              <button data-finger-key="3" type="button" title="数字键 4"><b>sol</b><span>无名指</span></button>
-              <button data-finger-key="4" type="button" title="数字键 5"><b>la</b><span>小指</span></button>
+            <div id="finger-keys" class="finger-keys" role="group" aria-label="四指琴键">
+              <button data-finger-key="0" type="button" title="数字键 1"><b>do</b><span>食指</span></button>
+              <button data-finger-key="1" type="button" title="数字键 2"><b>lai</b><span>中指</span></button>
+              <button data-finger-key="2" type="button" title="数字键 3"><b>mi</b><span>无名指</span></button>
+              <button data-finger-key="3" type="button" title="数字键 4"><b>sol</b><span>小指</span></button>
             </div>
             <button class="utility melody-toggle" id="melody-toggle" type="button" aria-controls="melody-score" aria-expanded="false">跟弹《铃儿响叮当》</button>
             <button class="utility" id="melody-replay" type="button" hidden>再弹一次</button>
             <div id="drum-pads" class="drum-pads" role="group" aria-label="键盘鼓垫" hidden>
-              <button data-pad="0" type="button" title="快捷键 A">底鼓</button><button data-pad="1" type="button" title="快捷键 S">军鼓</button><button data-pad="2" type="button" title="快捷键 D">拍手</button><button data-pad="3" type="button" title="快捷键 F">踩镲</button>
+              <button data-pad="0" type="button" title="快捷键 A，或用拇指轻碰中指">底鼓</button><button data-pad="1" type="button" title="快捷键 S">军鼓</button><button data-pad="2" type="button" title="快捷键 D">拍手</button><button data-pad="3" type="button" title="快捷键 F">踩镲</button>
             </div>
           </div>
           <div class="snow-tools" data-mode-tools="video" role="group" aria-label="雪境效果" hidden>
@@ -601,7 +600,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
             <div class="mode-guide" data-mode-guide="music"><span><b>张掌</b> 散开</span><span><b>握拳</b> 聚合</span><span><b>捏合</b> 查看明信片</span><span><b>移动手掌</b> 旋转</span></div>
             <div class="mode-guide" data-mode-guide="instrument" hidden>
               <div class="instrument-guide" data-instrument-guide="fingers"><span><b>伸指</b> 发声</span><span><b>收回再伸</b> 重弹</span><span><b>多指同时伸出</b> 合奏</span></div>
-              <div class="instrument-guide" data-instrument-guide="glide" hidden><span><b>左手拇指与食指</b> 张开渐响</span><span><b>右手拇指与食指</b> 张开升音</span><span><b>左手合拢</b> 静音</span></div>
+              <div class="instrument-guide" data-instrument-guide="glide" hidden><span><b>左手拇指与食指</b> 张开渐响</span><span><b>右手拇指与食指</b> 张开升音</span><span><b>拇指轻碰中指</b> 敲底鼓</span><span><b>左手拇指与食指合拢</b> 静音</span></div>
             </div>
             <div class="mode-guide" data-mode-guide="video" hidden><span><b>食指</b> 擦雾</span><span><b>握拳</b> 蓄雪</span><span><b>握得越久</b> 雪球越大</span><span><b>张掌</b> 发射</span></div>
           </section>
@@ -3370,33 +3369,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     return Math.min((cosine - 0.55) / 0.2, (reach - 0.08) / 0.08);
   }
 
-  function thumbReach(points, scale, contact) {
-    if (contact <= 0.16) return -1;
-    const [, base, knuckle, joint, tip, index] = points;
-    const pinky = points[17];
-    const sideways = Math.min(
-      (distance(tip, index) / scale - 0.45) / 0.14,
-      (distance(tip, points[9]) / scale - 0.56) / 0.15,
-      (distance(tip, knuckle) / scale - 0.29) / 0.12,
-    );
-    // An upright thumb can point along the index side while staying close to its knuckle.
-    const radialX = index.x - pinky.x;
-    const radialY = index.y - pinky.y;
-    const radialZ = index.z - pinky.z;
-    const radialOffset = ((tip.x - index.x) * radialX + (tip.y - index.y) * radialY + (tip.z - index.z) * radialZ)
-      / Math.max(Math.hypot(radialX, radialY, radialZ) * scale, 1e-8);
-    const distalReach = (distance(tip, base) - distance(joint, base)) / scale;
-    const upright = Math.min(
-      (radialOffset - 0.015) / 0.10,
-      (jointAlignment(knuckle, joint, tip) - 0.55) / 0.25,
-      (distalReach - 0.07) / 0.12,
-    );
-    return contact <= 0.25 && upright <= 0 ? -1 : Math.max(sideways, upright);
-  }
-
   function settleFingers(track, reaches, timestamp, tracked) {
     for (let finger = 0; finger < reaches.length; finger += 1) {
-      const bit = 1 << finger;
+      const bit = 1 << (finger + 1);
       const raised = reaches[finger] > (track.fingerMask & bit ? -0.28 : 0);
       if (raised !== Boolean(track.fingerCandidates & bit)) {
         track.fingerCandidates ^= bit;
@@ -3441,7 +3416,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       pinchY: clamp((landmarks[4].y + landmarks[8].y) * 0.5),
       pinch: clamp((contacts[0] - 0.15) / 1.35),
       thumbDistance: contacts[0], nearestFinger, fingerDistance: contacts[nearestFinger],
-      reaches: [thumbReach(metric, scale, contacts[nearestFinger]), ...reaches],
+      reaches,
       landmarks: landmarks.map(({ x, y, z }) => ({ x: 1 - x, y, z })),
     };
   }
@@ -3798,7 +3773,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
           lastSeen: timestamp, pose: 'idle', candidate: 'idle', poseSince: timestamp,
           pinched: false, pinchCandidateSince: null,
           contact: -1, pendingContact: -1, contactSince: timestamp,
-          fingerMask: 0, fingerCandidates: 0, fingerChangedAt: new Float64Array(5),
+          fingerMask: 0, fingerCandidates: 0, fingerChangedAt: new Float64Array(fingers.length),
         };
         const elapsed = timestamp - track.lastSeen;
         const palmTravel = Math.hypot(hand.x - track.x, hand.y - track.y);
@@ -3823,10 +3798,11 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         const newPinch = pinched && !track.pinched;
         track.pinched = pinched;
 
-        const contact = hand.fingerDistance < 0.25 && hand.pose !== 'fist' ? hand.nearestFinger : -1;
+        const contactLimit = hand.nearestFinger === track.contact ? 0.33 : 0.25;
+        const contact = hand.fingerDistance < contactLimit && hand.pose !== 'fist' ? hand.nearestFinger : -1;
         if (track.pendingContact !== contact) { track.pendingContact = contact; track.contactSince = timestamp; }
         let pad = -1;
-        if (timestamp - track.contactSince >= 36 && track.contact !== contact) { track.contact = contact; pad = contact; }
+        if (timestamp - track.contactSince >= 27 && track.contact !== contact) { track.contact = contact; pad = contact; }
 
         current.push({ track, poseChanged, newPinch, pad });
       });
@@ -3849,14 +3825,15 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         landmarks: track.landmarks, fingerMask: track.fingerMask,
       }));
       this.lastResult = { ...empty, ...hands[0], hands, active: true };
-      const secondaryPad = ordered.length > 1 ? ordered.find(({ track }) => track.side === 'left')?.pad ?? -1 : -1;
+      // The index controls the glide. Thumb-to-middle contact is the kick gesture on either hand.
+      const kick = current.some(({ pad }) => pad === 1);
       return {
         ...this.lastResult,
         newOpen: primary.poseChanged && hands[0].open,
         newFist: primary.poseChanged && hands[0].fist,
         newPoint: primary.poseChanged && hands[0].point,
         newPinch: primary.newPinch,
-        pads: secondaryPad >= 0 ? [secondaryPad] : empty.pads,
+        pads: kick ? [0] : empty.pads,
         fresh: true,
       };
     }
@@ -3875,8 +3852,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     instrument: { hint: '按住画面，左右调音量、上下调音高', live: '左手合拢静音 · 右手张开升高音', surface: '按住回车演奏，A S D F 打鼓' },
     video: { hint: '移动鼠标擦雾 · 按住蓄雪，松开发射', live: '食指擦雾 · 握拳蓄雪 · 张掌发射', surface: '按住回车蓄雪，松开发射' },
   };
-  const fingerHints = { hint: '点琴键或按数字键 1–5 试弹', live: '伸出手指发声 · 多指可以合奏', surface: '按回车试音，数字键 1 到 5 弹奏' };
-  const fingerIntervals = [0, 2, 4, 7, 9];
+  const fingerHints = { hint: '点琴键或按数字键 1–4 试弹', live: '伸出食指到小指 · 多指可以合奏', surface: '按回车试音，数字键 1 到 4 弹奏' };
+  const fingerIntervals = [0, 2, 4, 7];
   const bellPhrase = [2, 2, 2, 2, 2, 2, 2, 3, 0, 1, 2];
   const fingerFlashDuration = 230;
   const app = byId('app');
@@ -3938,7 +3915,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   let melodyPosition = null;
   let fingerInputRevision = 0;
   const heldFingerNotes = new Map();
-  const keyFlashUntil = new Float64Array(5);
+  const keyFlashUntil = new Float64Array(fingerIntervals.length);
   let cameraState = 'off';
   let beat = false;
   let beatRequested = false;
@@ -4236,6 +4213,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   }
 
   function triggerPad(track) {
+    if (mode !== 'instrument' || instrumentMode !== 'glide') return;
     void audio.tap(track).catch(() => notice('无法发声，请再点击鼓垫。', { error: true }));
     const pad = pads[track];
     if (pad) {
@@ -4498,18 +4476,19 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     let onsets = 0;
     for (const [hand, root] of [[left, 55], [right, 67]]) {
       if (!hand) continue;
-      for (const [finger, interval] of fingerIntervals.entries()) {
-        const key = hand.trackId * fingerIntervals.length + finger;
+      for (const [keyIndex, interval] of fingerIntervals.entries()) {
+        const finger = keyIndex + 1;
+        const key = hand.trackId * fingerIntervals.length + keyIndex;
         const active = Boolean(hand.fingerMask & (1 << finger));
-        fingers.push({ hand, finger, active, note: fingerNotes[finger] });
+        fingers.push({ hand, finger, active, note: fingerNotes[keyIndex] });
         if (!active) {
           heldFingerNotes.delete(key);
           continue;
         }
         if (!heldFingerNotes.has(key)) {
           if (!audio.fingerNote(root + interval)) continue;
-          onsets |= 1 << finger;
-          keyFlashUntil[finger] = now + fingerFlashDuration;
+          onsets |= 1 << keyIndex;
+          keyFlashUntil[keyIndex] = now + fingerFlashDuration;
         }
         heldFingerNotes.set(key, now);
       }
@@ -4526,6 +4505,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     const left = cameraHand.hands.find((hand) => hand !== right && hand.side === 'left')
       ?? (screenLeft === right ? screenRight : screenLeft);
     if (instrumentMode === 'fingers') return playFingers(left, right, now, motion.speed);
+    if (cameraHand.fresh) {
+      for (const pad of cameraHand.pads ?? []) triggerPad(pad);
+    }
     const active = Boolean(pointer.down || (left && right && !left.fist && !right.fist));
     const opening = !active ? 0 : pointer.down ? pointer.x : clamp((left.pinch - 0.08) / 0.64);
     const volume = opening ** 1.35;
@@ -4648,8 +4630,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     } else {
       instrumentMetrics = playInstrument(cameraHand, now);
       if (pointer.down) control = pointer;
-      if (cameraState === 'ready' && instrumentMode === 'fingers' && !cameraHand.hands.length) hint = '让手掌面对镜头，再伸出任意手指';
-      if (cameraState === 'ready' && instrumentMode === 'glide' && cameraHand.hands.length < 2 && !pointer.down) hint = '请将双手的拇指与食指对准镜头';
+      if (cameraState === 'ready' && instrumentMode === 'fingers' && !cameraHand.hands.length) hint = '手掌朝镜头，伸出食指到小指中的任意一根';
+      if (cameraState === 'ready' && instrumentMode === 'glide' && cameraHand.hands.length < 2 && !pointer.down) hint = '单手可以敲底鼓 · 双手入镜可控制滑音';
     }
 
     const metrics = audio.analyze();
@@ -4670,7 +4652,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     if (burst === 0 && launch && renderer.lastLaunchId === launch.id) launch = null;
     if (mode === 'instrument' && instrumentMode === 'fingers') {
       fingerKeys.forEach((key, finger) => key.classList.toggle('flash', now < keyFlashUntil[finger]
-        || instrumentMetrics.fingers.some((item) => item.finger === finger && item.active)));
+        || instrumentMetrics.fingers.some((item) => item.finger === finger + 1 && item.active)));
     }
     if (now - lastUI > 54) {
       if (mode === 'video' && bellTargets[bellHits] && !bellInFlight && snowGrip?.confirmed && renderer.bellAimReady) {
@@ -4862,7 +4844,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       return;
     }
     if (mode === 'instrument' && instrumentMode === 'fingers') {
-      void triggerFingerKey(Math.min(4, Math.floor(pointer.x * 5)));
+      void triggerFingerKey(Math.min(fingerKeys.length - 1, Math.floor(pointer.x * fingerKeys.length)));
       return;
     }
     surface.setPointerCapture(event.pointerId);
@@ -4934,15 +4916,18 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     }
     if (event.defaultPrevented || event.target.closest?.('input, textarea, select, [contenteditable]') || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
     if (mode !== 'instrument' || !stageVisible || event.key.length !== 1) return;
-    const finger = '12345'.indexOf(event.key);
+    const finger = '1234'.indexOf(event.key);
     if (instrumentMode === 'fingers' && finger >= 0) {
       event.preventDefault();
       void triggerFingerKey(finger);
       return;
     }
-    if (event.target.closest?.('button')) return;
+    if (instrumentMode !== 'glide') return;
     const pad = 'asdf'.indexOf(event.key.toLowerCase());
-    if (pad >= 0) triggerPad(pad);
+    if (pad >= 0) {
+      event.preventDefault();
+      triggerPad(pad);
+    }
   });
   updateControls();
   requestFrame();
