@@ -6,10 +6,10 @@
 
 ## 在 DeepSeek Harness 里复刻
 
-1. 准备好 Python 3 和已登录的 GitHub CLI。在准备给 DeepSeek Harness 用的工作区运行这一行。
+1. 准备好 Python 3。在准备给 DeepSeek Harness 用的工作区运行这一行。
 
    ```sh
-   shenghui_pkg=$(mktemp -d) && gh api repos/rosaloscolayneb-star/shenghui-gesture-studio/tarball/main > "$shenghui_pkg/shenghui.tar.gz" && tar -xzf "$shenghui_pkg/shenghui.tar.gz" --strip-components 1 -C "$shenghui_pkg" && python3 "$shenghui_pkg/install.py" .
+   shenghui_pkg=$(mktemp -d) && curl -fsSL https://codeload.github.com/rosaloscolayneb-star/shenghui-gesture-studio/tar.gz/refs/heads/main -o "$shenghui_pkg/shenghui.tar.gz" && tar -xzf "$shenghui_pkg/shenghui.tar.gz" --strip-components 1 -C "$shenghui_pkg" && python3 "$shenghui_pkg/install.py" .
    ```
 
 2. 在 DeepSeek Harness 打开安装命令提示的工作区，新建会话。

@@ -732,7 +732,18 @@
         this.drawMemory(memory, dt, options.reduceMotion);
         if (memoryCursor && !reading && this.focusProgress < 0.22) {
           const color = memoryCursor.hot ? "#ffe8aa" : "#b8ffda";
-          this.handMark(clamp(memoryCursor.x) * width, clamp(memoryCursor.y) * height, color, memoryCursor.hot ? 1 : 0.72, memoryCursor.hot ? 14 : 10);
+          const x = clamp(memoryCursor.x) * width;
+          const y = clamp(memoryCursor.y) * height;
+          this.handMark(x, y, color, memoryCursor.hot ? 1 : 0.72, memoryCursor.hot ? 14 : 10);
+          if (memoryCursor.progress > 0) {
+            ctx.save();
+            ctx.strokeStyle = "#ffe8aa";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(x, y, 18, -Math.PI / 2, -Math.PI / 2 + TAU * memoryCursor.progress);
+            ctx.stroke();
+            ctx.restore();
+          }
         }
         this.drawTreeHand(camera, options.hands, memoryCursor, memory);
       }
@@ -1015,11 +1026,13 @@
       }
     }
 
-    pickMemory(x, y) {
+    pickMemory(x, y, source) {
       if (this.mode !== "music" || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) return null;
       const px = x * this.width;
       const py = y * this.height;
+      const camera = source === "camera";
       const reach = Math.min(66, Math.min(this.width, this.height) * 0.105);
+      const padding = camera ? 5 : 0;
       let nearest = null;
       let distance = Infinity;
       for (let index = this.projectedCards.length - 1; index >= 0; index -= 1) {
@@ -1029,7 +1042,8 @@
         const dy = py - card.y;
         const cos = Math.cos(card.twist);
         const sin = Math.sin(card.twist);
-        if (Math.abs(dx * cos + dy * sin) <= card.size && Math.abs(dy * cos - dx * sin) <= card.size * 0.8) return card.memory;
+        if (Math.abs(dx * cos + dy * sin) <= card.size + padding && Math.abs(dy * cos - dx * sin) <= card.size * 0.8 + padding) return card.memory;
+        if (camera) continue;
         const gap = Math.hypot(dx, dy);
         if (gap < distance && gap < reach) {
           nearest = card.memory;

@@ -90,8 +90,9 @@
   let memorySource = null;
   let lastMemory = -1;
   const discoveredMemories = new Set();
-  let pinchTarget = null;
-  let pinchTargetSince = 0;
+  const memoryHoldDuration = 110;
+  let memoryAim = null;
+  let memoryPinchUsed = false;
   let lastMemoryHold = -Infinity;
   let snowEnabled = true;
   let frostEnabled = true;
@@ -170,6 +171,8 @@
     else notice();
     if (state === 'off' || state === 'error') {
       heldFingerNotes.clear();
+      memoryAim = null;
+      memoryPinchUsed = false;
       if (memorySource === 'camera') setMemory(null);
       resetSnow();
     }
@@ -465,6 +468,7 @@
   }
 
   function setMemory(index, source = null) {
+    memoryAim = null;
     if (memory === index && memorySource === source) return;
     memory = index;
     memorySource = source;
@@ -476,11 +480,44 @@
       byId('memory-narration').textContent = `${card.title}。${card.line}${progress}`;
     } else {
       byId('memory-narration').textContent = '';
-      pinchTarget = null;
       if (document.activeElement === previousCard || document.activeElement === followingCard) memoryButton.focus({ preventScroll: true });
     }
     nextPaint = 0;
     updateMemoryControls();
+  }
+
+  function trackMemoryAim(hand, now) {
+    if (hand.active && hand.fresh && !hand.pinched && hand.pinch > 0.32) memoryPinchUsed = false;
+    if (!hand.active || (!hand.pinched && (hand.open || hand.fist)) || memory !== null) {
+      memoryAim = null;
+      return null;
+    }
+
+    const { pinchX: x, pinchY: y } = hand;
+    const index = renderer.pickMemory?.(x, y, 'camera');
+    const hot = Number.isInteger(index);
+    if (!hot || !hand.pinched || memoryPinchUsed) {
+      if (hand.fresh) memoryAim = null;
+      return { x, y, hot, index, progress: 0 };
+    }
+
+    if (hand.fresh) {
+      if (memoryAim?.index !== index || memoryAim.trackId !== hand.trackId || now - memoryAim.seenAt > 160
+        || Math.hypot(x - memoryAim.x, y - memoryAim.y) > 0.028) {
+        memoryAim = { index, trackId: hand.trackId, x, y, since: now, seenAt: now, frames: 0 };
+      }
+      memoryAim.seenAt = now;
+      memoryAim.frames++;
+      if (memoryAim.frames >= 3 && now - memoryAim.since >= memoryHoldDuration) {
+        memoryPinchUsed = true;
+        lastMemoryHold = now;
+        setMemory(index, 'camera');
+        return null;
+      }
+    }
+    const progress = memoryAim?.index === index && now - memoryAim.seenAt <= 160
+      ? Math.min(0.98, (memoryAim.seenAt - memoryAim.since) / memoryHoldDuration) : 0;
+    return { x, y, hot, index, progress };
   }
 
   function nextMemory(direction = 1, preferUnread = false) {
@@ -646,6 +683,7 @@
 
   function pauseStageInput() {
     cancelStagePointer();
+    memoryAim = null;
     fingerInputRevision++;
     motion.tracked = false;
     motion.speed = 0;
@@ -701,21 +739,7 @@
         if (memory === null) scatter(true);
       }
       if (cameraHand.newFist && !cameraHand.pinched) { setMemory(null); scatter(false); }
-      if (cameraHand.active && (cameraHand.pinched || (!cameraHand.fist && !cameraHand.open)) && memorySource !== 'pointer') {
-        memoryCursor = { x: cameraHand.pinchX, y: cameraHand.pinchY };
-        const hit = renderer.pickMemory?.(memoryCursor.x, memoryCursor.y);
-        memoryCursor.hot = Number.isInteger(hit);
-        memoryCursor.index = hit;
-        if (cameraHand.pinched && memoryCursor.hot && memory === null) {
-          if (cameraHand.newPinch || (cameraHand.fresh && pinchTarget === hit && now - pinchTargetSince >= 24)) {
-            lastMemoryHold = now;
-            setMemory(hit, 'camera');
-          } else if (cameraHand.fresh && pinchTarget !== hit) {
-            pinchTarget = hit;
-            pinchTargetSince = now;
-          }
-        } else if (cameraHand.fresh || !cameraHand.active) pinchTarget = null;
-      } else pinchTarget = null;
+      memoryCursor = trackMemoryAim(cameraHand, now);
       if (memorySource === 'camera') {
         if (cameraHand.pinched && cameraHand.fresh) lastMemoryHold = now;
         else if (!cameraHand.pinched) {
@@ -724,10 +748,13 @@
         }
       }
       if (memory !== null) hint = memorySource === 'camera' ? '松开指尖返回' : '点击画面或按退出键返回 · 左右键翻看';
-      else if (cameraHand.active && cameraHand.pinched) hint = '保持捏合，移到一张明信片上';
+      else if (cameraHand.active && cameraHand.pinched) {
+        hint = memoryPinchUsed ? '松开指尖，再捏合下一张'
+          : memoryCursor?.hot ? '对准卡片，保持捏合' : '捏合后移到卡片上，稍停一下';
+      }
       else if (scattered) {
         const target = discoveredMemories.size === renderer.memoryCount ? '明信片' : '带星光的明信片';
-        hint = cameraState === 'ready' ? `捏住${target} · 握拳收回星云` : `点击${target} · 点击空处收回星云`;
+        hint = cameraState === 'ready' ? `对准${target}，捏住片刻 · 握拳收回星云` : `点击${target} · 点击空处收回星云`;
       }
     } else if (mode === 'video') {
       if (bellInFlight || bellHits === bellTargets.length) {
