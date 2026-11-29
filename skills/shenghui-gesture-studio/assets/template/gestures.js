@@ -22,23 +22,42 @@
   const clamp = (value) => Math.max(0, Math.min(1, value));
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
+  function jointAlignment(a, b, c) {
+    const dot = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) + (b.z - a.z) * (c.z - b.z);
+    return dot / Math.max(distance(a, b) * distance(b, c), 1e-8);
+  }
+
   function fingerReach(points, [knuckle, joint, tip], scale) {
     const a = points[knuckle];
     const b = points[joint];
     const c = points[tip];
-    const dot = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) + (b.z - a.z) * (c.z - b.z);
-    const cosine = dot / Math.max(distance(a, b) * distance(b, c), 1e-8);
+    const cosine = jointAlignment(a, b, c);
     const reach = (distance(c, points[0]) - distance(b, points[0])) / scale;
     return Math.min((cosine - 0.55) / 0.2, (reach - 0.08) / 0.08);
   }
 
-  function thumbReach(points, scale) {
-    const tip = points[4];
-    return Math.min(
-      (distance(tip, points[5]) / scale - 0.45) / 0.14,
+  function thumbReach(points, scale, contact) {
+    if (contact <= 0.16) return -1;
+    const [, base, knuckle, joint, tip, index] = points;
+    const pinky = points[17];
+    const sideways = Math.min(
+      (distance(tip, index) / scale - 0.45) / 0.14,
       (distance(tip, points[9]) / scale - 0.56) / 0.15,
-      (distance(tip, points[2]) / scale - 0.29) / 0.12,
+      (distance(tip, knuckle) / scale - 0.29) / 0.12,
     );
+    // An upright thumb can point along the index side while staying close to its knuckle.
+    const radialX = index.x - pinky.x;
+    const radialY = index.y - pinky.y;
+    const radialZ = index.z - pinky.z;
+    const radialOffset = ((tip.x - index.x) * radialX + (tip.y - index.y) * radialY + (tip.z - index.z) * radialZ)
+      / Math.max(Math.hypot(radialX, radialY, radialZ) * scale, 1e-8);
+    const distalReach = (distance(tip, base) - distance(joint, base)) / scale;
+    const upright = Math.min(
+      (radialOffset - 0.015) / 0.10,
+      (jointAlignment(knuckle, joint, tip) - 0.55) / 0.25,
+      (distalReach - 0.07) / 0.12,
+    );
+    return contact <= 0.25 && upright <= 0 ? -1 : Math.max(sideways, upright);
   }
 
   function settleFingers(track, reaches, timestamp, tracked) {
@@ -88,7 +107,7 @@
       pinchY: clamp((landmarks[4].y + landmarks[8].y) * 0.5),
       pinch: clamp((contacts[0] - 0.15) / 1.35),
       thumbDistance: contacts[0], nearestFinger, fingerDistance: contacts[nearestFinger],
-      reaches: [thumbReach(metric, scale), ...reaches],
+      reaches: [thumbReach(metric, scale, contacts[nearestFinger]), ...reaches],
       landmarks: landmarks.map(({ x, y, z }) => ({ x: 1 - x, y, z })),
     };
   }
