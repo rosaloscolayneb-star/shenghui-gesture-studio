@@ -264,6 +264,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 .app[data-mode=music] .stage-input { touch-action: pan-y; }
 .stage-input:focus-visible { outline-offset: -5px; }
 .stage-top { position: absolute; z-index: 2; inset: 12px 14px auto; display: flex; justify-content: space-between; align-items: center; gap: 12px; pointer-events: none; }
+.stage-actions { display: flex; align-items: center; gap: 6px; }
 .live-pill {
   display: inline-flex;
   align-items: center;
@@ -335,8 +336,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 #tree-spread { color: var(--studio-gold); }
 .controls { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .snow-tools { flex-wrap: wrap; }
-#snow-bell-game { color: #f2d6a3; }
-#snow-bell-game[aria-pressed=true] { background: #353027; }
+.bell-entry { display: inline-flex; justify-content: center; align-items: center; gap: 4px; min-height: 44px; padding: 0 10px 0 7px; border: 1px solid #d3b77d8c; border-radius: 6px; background: #152326ef; color: #ffe3ad; white-space: nowrap; font-size: .85rem; font-weight: 630; pointer-events: auto; }
+.bell-entry:hover, .bell-entry[aria-pressed=true] { background: #423629; border-color: #f3ce87; }
+.bell-entry img { object-fit: contain; }
 .snow-bell-score {
   position: absolute; z-index: 2; bottom: 14px; left: 14px; padding: 7px 11px;
   max-width: calc(100% - 28px); border-radius: 6px; background: #102029e8;

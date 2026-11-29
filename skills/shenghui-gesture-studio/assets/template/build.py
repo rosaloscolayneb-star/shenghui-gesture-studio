@@ -14,5 +14,9 @@ asset = root / 'christmas-night.webp'
 assert asset.exists(), 'Generate and prepare the holiday photo first'
 image = b64encode(asset.read_bytes()).decode()
 page = page.replace('/* HERO_IMAGE */', f'url("data:image/webp;base64,{image}")')
+for token, filename in {'BELL': 'bell-sprite.webp', 'SNOWBALL': 'snowball-sprite.webp'}.items():
+    marker = f'/* {token}_IMAGE */'
+    assert page.count(marker) == 1, marker
+    page = page.replace(marker, b64encode((root / filename).read_bytes()).decode())
 (root / 'dist').mkdir(exist_ok=True)
 (root / 'dist' / 'index.html').write_text(page)

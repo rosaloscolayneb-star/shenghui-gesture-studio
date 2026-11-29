@@ -504,6 +504,10 @@
     return media && media.readyState >= 2 && media.videoWidth > 0 && media.videoHeight > 0;
   }
 
+  function decodedSprite(image) {
+    return image?.complete && image.naturalWidth > 0 ? image : null;
+  }
+
   function cover(ctx, media, width, height, mirror = false) {
     const ratio = Math.max(width / media.videoWidth, height / media.videoHeight);
     const sourceW = width / ratio;
@@ -583,6 +587,8 @@
       }
       this.orbs = ornamentColors.map(orbSprite);
       this.bell = bellSprite();
+      this.bellImage = document.getElementById("snow-bell-art");
+      this.snowballImage = document.getElementById("packed-snow-art");
       this.treeShape = 0;
       this.treeShapeWeights = [1, 0, 0, 0, 0];
       this.treeHandOverlay = document.getElementById("tree-hand-overlay");
@@ -1016,7 +1022,8 @@
           const diameter = p.size * (1.31 + pulse * 0.17);
           ctx.globalAlpha = p.depth > 0 ? 0.92 : 0.73;
           ctx.rotate(p.twist + pulse * Math.sin(rotation * 5 + p.index) * 0.22);
-          ctx.drawImage(this.bell, -diameter / 2, -diameter / 2, diameter, diameter);
+          const bell = decodedSprite(this.bellImage) ?? this.bell;
+          ctx.drawImage(bell, -diameter / 2, -diameter / 2, diameter, diameter);
         } else {
           const diameter = p.size * (0.92 + beat * 0.23);
           ctx.globalAlpha = 0.64 + (p.depth > 0 ? 0.28 : 0);
@@ -1403,15 +1410,16 @@
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(Math.sin(t * 2) * 0.07);
-      ctx.fillStyle = "rgba(16,35,43,.67)";
+      ctx.fillStyle = "rgba(16,29,37,.76)";
       ctx.strokeStyle = aligned ? "#a5ffcf" : "#efcd88";
       ctx.lineWidth = aligned ? 2 : 1.3;
       ctx.beginPath();
       ctx.arc(0, 0, radius, 0, TAU);
       ctx.fill();
       ctx.stroke();
-      const iconRadius = Math.min(45, radius * 1.15);
-      ctx.drawImage(this.bell, -iconRadius, -iconRadius, iconRadius * 2, iconRadius * 2);
+      const iconRadius = Math.min(54, radius * 0.98);
+      const bell = decodedSprite(this.bellImage) ?? this.bell;
+      ctx.drawImage(bell, -iconRadius, -iconRadius, iconRadius * 2, iconRadius * 2);
       ctx.restore();
       if (ready) {
         ctx.save();
@@ -1680,7 +1688,7 @@
 
     drawPackedSnow(x, y, radius, alpha, angle = 0) {
       const { ctx } = this;
-      this.snowballSprite ??= packedSnowSprite();
+      const sprite = decodedSprite(this.snowballImage) ?? (this.snowballSprite ??= packedSnowSprite());
       const bounds = radius * 1.105;
       ctx.save();
       ctx.translate(x, y);
@@ -1689,7 +1697,7 @@
       ctx.shadowColor = "rgba(12,25,44,.35)";
       ctx.shadowBlur = radius * 0.16;
       ctx.shadowOffsetY = radius * 0.085;
-      ctx.drawImage(this.snowballSprite, -bounds, -bounds, bounds * 2, bounds * 2);
+      ctx.drawImage(sprite, -bounds, -bounds, bounds * 2, bounds * 2);
       ctx.restore();
     }
 
@@ -1842,40 +1850,186 @@
       ctx.drawImage(frame, 0, 0, width, height);
     }
 
+    drawLiveInstrument(t, audio, camera, intensity, hands, metrics, mirrorCamera) {
+      const { ctx, width, height } = this;
+      const scale = Math.min(width, height);
+      const radius = clamp(scale * 0.013, 5, 8);
+      const visible = ({ x, y }) => x >= -radius && x <= width + radius && y >= -radius && y <= height + radius;
+      const pairs = hands.flatMap((hand) => {
+        const tips = [hand.landmarks?.[8], hand.landmarks?.[4]];
+        if (tips.some((tip) => !Number.isFinite(tip?.x) || !Number.isFinite(tip?.y))) return [];
+        const [a, b] = tips.map((tip) => projectToVideo(tip, camera, width, height, mirrorCamera)).sort((p, q) => p.y - q.y);
+        if (!visible(a) && !visible(b)) return [];
+        return [{
+          hand, a, b,
+          x: clamp((a.x + b.x) / 2, radius, width - radius),
+          y: clamp((a.y + b.y) / 2, radius, height - radius),
+        }];
+      }).sort((a, b) => a.x - b.x);
+      const [left, right] = pairs;
+      if (!left) return;
+      if (right) this.drawLinkedWaveform(left, right, t, audio, intensity, metrics);
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (const { a, b } of pairs) {
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        for (const tip of [a, b]) if (visible(tip)) {
+          ctx.moveTo(tip.x + radius, tip.y);
+          ctx.arc(tip.x, tip.y, radius, 0, TAU);
+        }
+      }
+      ctx.strokeStyle = "rgba(16,14,20,.65)";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = "#fff5e6";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+
+      const volumePair = pairs.find(({ hand }) => hand === metrics.volumeHand);
+      const frequencyPair = pairs.find(({ hand }) => hand === metrics.frequencyHand);
+      const labels = [];
+      if (volumePair) {
+        const side = right ? (volumePair === left ? -1 : 1) : -1;
+        const volume = Math.round(clamp(metrics.volume ?? 0) * 100);
+        labels.push({ text: `音量 ${volume}%`, point: volumePair.a, side, row: -1 });
+        if (Number.isFinite(metrics.speed)) {
+          labels.push({ text: `速度 ${metrics.speed.toFixed(2)}`, point: volumePair.b, side, row: 1 });
+        }
+      }
+      if (frequencyPair) {
+        const side = right && frequencyPair === left ? -1 : 1;
+        const frequency = Number(metrics.frequency);
+        const text = Number.isFinite(frequency) && frequency > 0 ? `音高 ${Math.round(frequency)} 赫兹` : "音高";
+        labels.push({ text, point: frequencyPair.a, side, row: -1 });
+      }
+      this.drawInstrumentReadouts(labels, pairs.flatMap(({ a, b }) => [a, b]).filter(visible), radius);
+    }
+
+    drawLinkedWaveform(left, right, t, audio, intensity, metrics) {
+      const { ctx, width, height } = this;
+      const dx = right.x - left.x;
+      const dy = right.y - left.y;
+      const separation = Math.hypot(dx, dy);
+      if (separation < 34) return;
+      const inset = Math.min(15, separation * 0.12);
+      const span = separation - inset * 2;
+      const count = Math.round(clamp(span / 5.2, 7, 47));
+      const samples = audio.waveform || [];
+      const bands = audio.bands || [];
+      const energy = clamp(audio.energy ?? 0);
+      const beat = this.beat * intensity;
+      const spread = Math.min(Math.min(width, height) * 0.22, separation * 0.42);
+      const gain = 0.14 + clamp(metrics.volume ?? 0) * 0.41 + energy * 0.21 + beat * 0.15;
+      const crest = metrics.frequencyHand === left.hand ? 0.36 : metrics.frequencyHand === right.hand ? 0.64 : 0.5;
+
+      ctx.save();
+      ctx.translate(left.x + dx / separation * inset, left.y + dy / separation * inset);
+      ctx.rotate(Math.atan2(dy, dx));
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(span, 0);
+      ctx.strokeStyle = "rgba(255,248,236,.39)";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.beginPath();
+      for (let index = 0; index < count; index += 1) {
+        const position = index / (count - 1);
+        const center = 1 - Math.abs(position - crest) / (position < crest ? crest : 1 - crest);
+        const sampleStart = Math.floor(index * samples.length / count);
+        const sampleEnd = Math.floor((index + 1) * samples.length / count);
+        let peak = 0;
+        for (let sample = sampleStart; sample < sampleEnd; sample += 1) peak = Math.max(peak, Math.abs(samples[sample]));
+        const signal = clamp(Math.max(peak * 2.8, bands[Math.floor((1 - center) * 23)] ?? 0));
+        const motion = 0.72 + 0.28 * Math.sin(t * 3.5 + index * 0.63) ** 2;
+        const height = 1.8 + spread * (0.06 + center ** 2.8 * 0.94) * (gain * motion + signal * 0.33);
+        const x = position * span;
+        ctx.moveTo(x, -height);
+        ctx.lineTo(x, height);
+      }
+      ctx.lineWidth = 3.4;
+      ctx.strokeStyle = "rgba(18,15,24,.45)";
+      ctx.stroke();
+      const trace = ctx.createLinearGradient(0, 0, span, 0);
+      trace.addColorStop(0, "rgba(255,248,237,.68)");
+      trace.addColorStop(0.23, "#f2e6d6");
+      trace.addColorStop(0.5, "#fffdf6");
+      trace.addColorStop(0.77, "#f2e6d6");
+      trace.addColorStop(1, "rgba(255,248,237,.68)");
+      ctx.strokeStyle = trace;
+      ctx.lineWidth = clamp(span / (count - 1) * 0.26, 1.15, 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawInstrumentReadouts(labels, tips, radius) {
+      const { ctx, width, height } = this;
+      const fontSize = clamp(Math.min(width, height) * 0.032, 13, 18);
+      const rowHeight = fontSize + 7;
+      const margin = 8;
+      const occupied = tips.map(({ x, y }) => ({
+        x: x - radius - 3, y: y - radius - 3, width: 2 * radius + 6, height: 2 * radius + 6,
+      }));
+      const overlaps = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+      ctx.save();
+      ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "rgba(13,11,19,.76)";
+      ctx.lineWidth = 3.2;
+      ctx.fillStyle = "#fff7e9";
+      for (const { text, point, side, row } of labels) {
+        const labelWidth = Math.ceil(ctx.measureText(text).width) + 6;
+        if (labelWidth + margin * 2 > width) continue;
+        const x = clamp(point.x, margin, width - margin);
+        const y = clamp(point.y, margin, height - margin);
+        const sideX = (direction) => x + (direction > 0 ? radius + 10 : -radius - 10 - labelWidth);
+        const preferredY = y - rowHeight / 2 + row * 2;
+        const candidates = [
+          [sideX(side), preferredY], [sideX(-side), preferredY],
+          [x - labelWidth / 2, y + (row < 0 ? -radius - rowHeight - 8 : radius + 8)],
+          [sideX(side), preferredY + row * rowHeight], [sideX(-side), preferredY + row * rowHeight],
+          [sideX(side), preferredY - row * rowHeight], [sideX(-side), preferredY - row * rowHeight],
+          [sideX(side), preferredY + row * rowHeight * 2], [sideX(-side), preferredY + row * rowHeight * 2],
+          [sideX(side), preferredY - row * rowHeight * 2], [sideX(-side), preferredY - row * rowHeight * 2],
+        ];
+        for (const [desiredX, desiredY] of candidates) {
+          const rect = { x: clamp(desiredX, margin, width - margin - labelWidth),
+            y: clamp(desiredY, margin, height - margin - rowHeight), width: labelWidth, height: rowHeight };
+          if (occupied.some((box) => overlaps(rect, box))) continue;
+          occupied.push(rect);
+          const textX = rect.x + 3;
+          const textY = rect.y + rowHeight / 2;
+          ctx.strokeText(text, textX, textY);
+          ctx.fillText(text, textX, textY);
+          break;
+        }
+      }
+      ctx.restore();
+    }
+
     instrumentScene(t, audio, gesture, camera, intensity, hands = [], metrics = {}, mirrorCamera = true) {
       const { ctx, width, height } = this;
-      const hasCamera = canDraw(camera);
+      if (canDraw(camera)) {
+        cover(ctx, camera, width, height, mirrorCamera);
+        this.drawLiveInstrument(t, audio, camera, intensity, hands, metrics, mirrorCamera);
+        return;
+      }
+      this.drawInstrumentBackdrop();
       const scale = Math.min(width, height);
       const bass = clamp(audio.bass ?? 0);
       const energy = clamp(audio.energy ?? 0);
       const beat = this.beat * intensity;
-      if (hasCamera) {
-        cover(ctx, camera, width, height, mirrorCamera);
-        ctx.fillStyle = "rgba(6,13,24,0.09)";
-        ctx.fillRect(0, 0, width, height);
-      } else {
-        this.drawInstrumentBackdrop();
-      }
-
-      const pairs = hands.flatMap((hand) => {
-        const { landmarks } = hand;
-        const tips = [landmarks?.[8], landmarks?.[4]];
-        if (tips.some((point) => !Number.isFinite(point?.x) || !Number.isFinite(point?.y))) return [];
-        const [a, b] = tips.map((point) => projectToVideo(point, camera, width, height, mirrorCamera)).sort((p, q) => p.y - q.y);
-        return [{ hand, a, b, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }];
-      }).sort((a, b) => a.x - b.x);
-      const [left, right] = pairs;
-      const useBothHands = right && right.x - left.x > scale * 0.1;
-      const defaultX = gesture.active && !hasCamera ? lerp(width / 2, clamp(gesture.x ?? 0.5) * width, 0.22) : width / 2;
-      const defaultY = gesture.active && !hasCamera
-        ? lerp(height / 2, clamp(gesture.y ?? 0.5) * height, 0.23)
-        : height / 2;
-      const centerX = useBothHands ? clamp((left.x + right.x) / 2, width * 0.12, width * 0.88) : defaultX;
-      const centerY = useBothHands ? clamp((left.y + right.y) / 2, height * 0.13, height * 0.87) : defaultY;
-      const fallbackSpan = hasCamera ? Math.min(width * 0.34, scale * 0.71) : Math.min(width * 0.64, height * 1.42);
-      const span = useBothHands ? Math.min(right.x - left.x, width * 0.86) : fallbackSpan;
-      const baseHeight = useBothHands ? clamp((left.b.y - left.a.y + right.b.y - right.a.y) * 0.8, scale * 0.16, scale * 0.43) : scale * (hasCamera ? 0.34 : 0.49);
-      const barCount = Math.round(clamp(span / 5.7, 15, hasCamera ? 43 : 95));
+      const centerX = gesture.active ? lerp(width / 2, clamp(gesture.x ?? 0.5) * width, 0.22) : width / 2;
+      const centerY = gesture.active ? lerp(height / 2, clamp(gesture.y ?? 0.5) * height, 0.23) : height / 2;
+      const span = Math.min(width * 0.64, height * 1.42);
+      const baseHeight = scale * 0.49;
+      const barCount = Math.round(clamp(span / 5.7, 15, 95));
       const stride = span / (barCount - 1);
       const half = (barCount - 1) / 2;
       const frequency = Number(metrics.frequency);
@@ -1889,7 +2043,7 @@
       const signalLeft = centerX - span / 2;
       const signalRight = centerX + span / 2;
       const verticalRoom = Math.max(1, Math.min(centerY, height - centerY));
-      const signalLimit = verticalRoom * (hasCamera ? 0.94 : 0.66);
+      const signalLimit = verticalRoom * 0.66;
 
       ctx.save();
       for (let index = 0; index < barCount; index += 1) {
@@ -1917,20 +2071,18 @@
       trace.addColorStop(0.75, "#a1e7ed");
       trace.addColorStop(1, "rgba(122,212,228,.28)");
 
-      if (!hasCamera) {
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = trace;
-        ctx.globalAlpha = 0.13 + energy * 0.13;
-        for (const direction of [-1, 1]) {
-          ctx.beginPath();
-          for (let index = 0; index < barCount; index += 4) {
-            const x = signalLeft + index * stride;
-            const y = centerY + spectrum[index] * direction * (1.35 + bass * 0.13);
-            if (index === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          }
-          ctx.stroke();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = trace;
+      ctx.globalAlpha = 0.13 + energy * 0.13;
+      for (const direction of [-1, 1]) {
+        ctx.beginPath();
+        for (let index = 0; index < barCount; index += 4) {
+          const x = signalLeft + index * stride;
+          const y = centerY + spectrum[index] * direction * (1.35 + bass * 0.13);
+          if (index === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
         }
+        ctx.stroke();
       }
 
       ctx.beginPath();
@@ -1941,13 +2093,13 @@
         ctx.lineTo(x, centerY + halfHeight);
       }
       ctx.lineCap = "round";
-      ctx.strokeStyle = hasCamera ? "#050b14" : "#69e0ed";
-      ctx.lineWidth = hasCamera ? 4.5 : Math.min(7, stride * 1.26);
-      ctx.globalAlpha = hasCamera ? 0.32 : 0.16 + energy * 0.11;
+      ctx.strokeStyle = "#69e0ed";
+      ctx.lineWidth = Math.min(7, stride * 1.26);
+      ctx.globalAlpha = 0.16 + energy * 0.11;
       ctx.stroke();
       ctx.strokeStyle = trace;
       ctx.lineWidth = clamp(stride * 0.44, 1, 2.6);
-      ctx.globalAlpha = hasCamera && !pairs.length ? 0.38 : 0.96;
+      ctx.globalAlpha = 0.96;
       ctx.stroke();
 
       ctx.globalAlpha = 0.23;
@@ -1957,57 +2109,16 @@
       ctx.lineTo(signalRight, centerY);
       ctx.stroke();
 
-      ctx.fillStyle = "#fffaee";
-      ctx.strokeStyle = "#d3f6f4";
-      ctx.globalAlpha = 0.92;
-      ctx.shadowColor = "rgba(8,16,24,.9)";
-      ctx.shadowBlur = hasCamera ? 6 : 0;
-      ctx.lineWidth = Math.max(1, scale * 0.0023);
-      for (const pair of pairs) {
-        ctx.beginPath();
-        ctx.moveTo(pair.a.x, pair.a.y);
-        ctx.lineTo(pair.b.x, pair.b.y);
-        ctx.stroke();
-        for (const tip of [pair.a, pair.b]) {
-          ctx.beginPath();
-          ctx.arc(tip.x, tip.y, Math.max(3.5, scale * 0.009), 0, TAU);
-          ctx.stroke();
-        }
-      }
-
-      const hasVoice = Number.isFinite(frequency) && frequency > 0;
-      if (pairs.length || hasVoice) {
-        const fontSize = Math.max(11, Math.min(15, scale * 0.026));
-        ctx.font = `500 ${fontSize}px system-ui, sans-serif`;
-        const label = (value, x, y, align) => {
-          ctx.textAlign = align;
-          const labelWidth = ctx.measureText(value).width;
-          const safeX = align === "right" ? clamp(x, labelWidth + 10, width - 10) : clamp(x, 10, Math.max(10, width - labelWidth - 10));
-          ctx.fillText(value, safeX, clamp(y, fontSize + 8, height - 10));
-        };
-        const volumePair = pairs.find(({ hand }) => hand === metrics.volumeHand);
-        const frequencyPair = pairs.find(({ hand }) => hand === metrics.frequencyHand);
-        const placement = (pair, defaultLeft) => {
-          const onLeft = pair && right ? pair === left : defaultLeft;
-          const edge = pair
-            ? (onLeft ? Math.min(pair.a.x, pair.b.x) : Math.max(pair.a.x, pair.b.x))
-            : centerX + (onLeft ? -span / 2 : span / 2);
-          return { x: edge + (onLeft ? -10 : 10), align: onLeft ? "right" : "left" };
-        };
-        if (volumePair || (!hasCamera && hasVoice)) {
-          const { x, align } = placement(volumePair, true);
-          const top = volumePair?.a.y ?? centerY - baseHeight * 0.28;
-          const bottom = volumePair?.b.y ?? centerY + baseHeight * 0.23;
-          label(Number.isFinite(volume) ? `音量 ${Math.round(clamp(volume) * 100)}%` : "音量", x, top - 7, align);
-          label(Number.isFinite(speed) ? `速度 ${Math.max(0, speed).toFixed(2)}` : "速度", x, bottom + 4, align);
-        }
-        if (frequencyPair || (!hasCamera && hasVoice)) {
-          const { x, align } = placement(frequencyPair, false);
-          const top = frequencyPair?.a.y ?? centerY - baseHeight * 0.22;
-          label(hasVoice ? `音高 ${Math.round(frequency)} 赫兹` : "音高", x, top + fontSize, align);
-        }
-      }
       ctx.restore();
+      const hasVoice = Number.isFinite(frequency) && frequency > 0;
+      if (hasVoice) {
+        const labels = [
+          { text: `音量 ${Math.round(clamp(volume || 0) * 100)}%`, point: { x: signalLeft, y: centerY - baseHeight * 0.28 }, side: -1, row: -1 },
+          { text: `速度 ${Math.max(0, speed || 0).toFixed(2)}`, point: { x: signalLeft, y: centerY + baseHeight * 0.23 }, side: -1, row: 1 },
+          { text: `音高 ${Math.round(frequency)} 赫兹`, point: { x: signalRight, y: centerY - baseHeight * 0.22 }, side: 1, row: -1 },
+        ];
+        this.drawInstrumentReadouts(labels, [], 0);
+      }
     }
 
     handMark(x, y, color, opacity, radius) {

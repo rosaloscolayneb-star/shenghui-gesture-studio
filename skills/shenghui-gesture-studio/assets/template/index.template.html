@@ -78,8 +78,12 @@
           <div id="stage-input" class="stage-input" role="button" tabindex="0" aria-label="按回车聚合或散开粒子"></div>
           <div class="stage-top">
             <span class="live-pill" id="live-pill" data-state="off"><i></i><span id="live-label">预览模式</span></span>
-            <button class="icon-button glass" id="fullscreen" type="button" title="全屏" aria-label="全屏"><svg class="icon"><use href="#i-full"/></svg></button>
+            <div class="stage-actions">
+              <button class="glass bell-entry" id="snow-bell-game" type="button" aria-pressed="false" data-mode-tools="video" hidden><img id="snow-bell-art" src="data:image/webp;base64,/* BELL_IMAGE */" alt="" width="26" height="26" decoding="async"><span>雪球投铃</span></button>
+              <button class="icon-button glass" id="fullscreen" type="button" title="全屏" aria-label="全屏"><svg class="icon"><use href="#i-full"/></svg></button>
+            </div>
           </div>
+          <img id="packed-snow-art" src="data:image/webp;base64,/* SNOWBALL_IMAGE */" alt="" hidden decoding="async">
           <div class="camera-inset">
             <video id="camera-preview" autoplay muted playsinline></video>
             <canvas id="tree-hand-overlay" aria-hidden="true"></canvas>
@@ -98,7 +102,7 @@
             <button type="button" data-tree-shape="galaxy" aria-pressed="false"><span class="shape-swatch" aria-hidden="true"><svg class="icon"><use href="#i-galaxy"/></svg></span><span>星云</span></button>
           </div>
           <div class="instrument-tools" data-mode-tools="instrument" hidden>
-            <span class="instrument-voice">气息笛</span>
+            <span class="instrument-voice">柔光合成音</span>
             <div class="drum-pads" role="group" aria-label="鼓垫 · 用拇指轻碰对应指尖">
               <button data-pad="0" type="button" aria-keyshortcuts="A"><span>底鼓</span><small>任一手中指</small></button>
               <button data-pad="1" type="button" aria-keyshortcuts="S"><span>军鼓</span><small>左手无名指</small></button>
@@ -107,7 +111,6 @@
             </div>
           </div>
           <div class="snow-tools" data-mode-tools="video" role="group" aria-label="雪境效果" hidden>
-            <button class="utility" type="button" id="snow-bell-game" aria-pressed="false">雪球投铃</button>
             <button class="utility" type="button" id="snow-toggle" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-snow"/></svg><span>轻雪</span></button><button class="utility" type="button" id="frost-toggle" aria-pressed="true"><span>雾镜</span></button><button class="utility" type="button" id="snow-reset"><span>重来</span></button><button class="utility" type="button" id="mirror" aria-pressed="true"><span>镜像</span></button>
             <button class="utility" type="button" id="photo" hidden><svg class="icon"><use href="#i-photo"/></svg><span>拍照</span></button>
           </div>

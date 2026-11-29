@@ -224,7 +224,7 @@
   function activateCamera() {
     if (cameraState === 'requesting' || cameraState === 'loading' || hands.previewing) return;
     void hands.start();
-    if (mode === 'instrument') startSound();
+    if (mode === 'instrument' || (mode === 'video' && bellHits !== null)) startSound();
   }
 
   function navigateToSection(event, section, heading) {
@@ -461,7 +461,7 @@
     resetSnow();
     bellHits = enabled ? 0 : null;
     bellGameButton.setAttribute('aria-pressed', String(enabled));
-    bellGameButton.textContent = enabled ? '退出投铃' : '雪球投铃';
+    bellGameButton.querySelector('span').textContent = enabled ? '退出投铃' : '雪球投铃';
     bellScore.hidden = !enabled;
     bellScore.textContent = enabled ? '0 / 3 · 瞄准中间的铃铛' : '';
     resetButton.querySelector('span').textContent = enabled ? '重新投铃' : '重来';
@@ -469,7 +469,6 @@
     surface.setAttribute('aria-label', enabled ? '方向键移动准星，按住回车或空格蓄雪，松开投铃' : modes.video.surface);
     if (enabled) {
       Object.assign(pointer, { x: 0.5, y: 0.65, dx: 0, dy: 0, down: false });
-      startSound();
     }
   }
 
@@ -758,14 +757,19 @@
       const url = new URL(window.location.href);
       if (url.searchParams.get('scene') !== next) {
         url.searchParams.set('scene', next);
+        url.searchParams.delete('play');
         window.history.replaceState(window.history.state, '', url);
       }
     }
     return true;
   }
   function restoreScene() {
-    const scene = window.location?.search && new URLSearchParams(window.location.search).get('scene');
-    if (Object.hasOwn(modes, scene)) switchMode(scene);
+    if (!window.location?.search) return;
+    const query = new URLSearchParams(window.location.search);
+    const scene = query.get('scene');
+    if (!Object.hasOwn(modes, scene) || !switchMode(scene)) return;
+    const playing = query.get('play') === 'bell';
+    if (scene === 'video' && playing !== (bellHits !== null)) setBellGame(playing);
   }
   restoreScene();
   window.addEventListener('popstate', restoreScene);
@@ -837,6 +841,13 @@
   snowButton?.addEventListener('click', () => { snowEnabled = !snowEnabled; updateControls(); });
   bellGameButton.addEventListener('click', (event) => {
     setBellGame(bellHits === null);
+    if (window.history && window.location?.href && window.location.protocol !== 'file:') {
+      const url = new URL(window.location.href);
+      if (bellHits === null) url.searchParams.delete('play');
+      else url.searchParams.set('play', 'bell');
+      window.history.replaceState(window.history.state, '', url);
+    }
+    if (bellHits !== null) startSound();
     if (bellHits !== null && event.detail === 0) surface.focus({ preventScroll: true });
   });
   frostButton?.addEventListener('click', () => { frostEnabled = !frostEnabled; updateControls(); });
@@ -866,7 +877,7 @@
     surface.setPointerCapture(event.pointerId);
     Object.assign(pointer, { down: true, owner: event.pointerId, since: performance.now(), dx: 0, dy: 0, vectorAt: -Infinity });
     clearSnowCharge();
-    if (mode === 'instrument') startSound();
+    if (mode === 'instrument' || (mode === 'video' && bellHits !== null)) startSound();
   });
   surface.addEventListener('pointerleave', (event) => {
     if (!pointer.down && (!pointer.treeTap || pointer.treeTap.id === event.pointerId)) {
@@ -911,7 +922,7 @@
     pointer.owner = event.key;
     Object.assign(pointer, { active: true, down: true, x: useAim ? pointer.x : 0.5, y: useAim ? pointer.y : 0.55, dx: 0, dy: 0, since: performance.now(), vectorAt: -Infinity });
     clearSnowCharge();
-    if (mode === 'instrument') startSound();
+    if (mode === 'instrument' || useAim) startSound();
   });
   surface.addEventListener('keyup', (event) => {
     if ((event.key !== 'Enter' && event.key !== ' ') || !pointer.down || pointer.owner !== event.key) return;
