@@ -1842,105 +1842,9 @@
       ctx.drawImage(frame, 0, 0, width, height);
     }
 
-    drawFingerNotes(t, fingers, camera, mirrorCamera) {
-      const { ctx, width, height } = this;
-      const tipIndices = [4, 8, 12, 16, 20];
-      const baseIndices = [2, 5, 9, 13, 17];
-      const fontSize = clamp(Math.min(width, height) * 0.026, 11, 14);
-      const noteRadius = Math.ceil(fontSize * 0.75);
-      const ringRadius = fontSize * 0.36;
-      const markers = [];
-      for (const { hand, finger, active, note } of fingers) {
-        const landmark = hand?.landmarks?.[tipIndices[finger]];
-        if (!Number.isFinite(landmark?.x) || !Number.isFinite(landmark?.y)) continue;
-        const tip = projectToVideo(landmark, camera, width, height, mirrorCamera);
-        if (tip.x < 0 || tip.x > width || tip.y < 0 || tip.y > height) continue;
-        const joint = hand.landmarks[baseIndices[finger]];
-        const base = joint ? projectToVideo(joint, camera, width, height, mirrorCamera) : tip;
-        const length = Math.hypot(tip.x - base.x, tip.y - base.y);
-        const dx = length > 1 ? (tip.x - base.x) / length : 0;
-        const dy = length > 1 ? (tip.y - base.y) / length : -1;
-        markers.push({ tip, dx, dy, active, note });
-      }
-
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      for (const { tip, active } of markers) {
-        const radius = ringRadius + (active ? 1.6 : 0);
-        if (active) {
-          const pulse = 0.5 + Math.sin(t * 6) * 0.5;
-          const glow = (radius + 5) * (2.2 + pulse * 0.55);
-          halo(ctx, tip.x, tip.y, glow, "rgba(255,199,111,.44)");
-        }
-        ctx.beginPath();
-        ctx.arc(tip.x, tip.y, radius, 0, TAU);
-        ctx.strokeStyle = "rgba(7,16,25,.76)";
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        ctx.strokeStyle = active ? "#fff1cc" : "rgba(203,247,250,.86)";
-        ctx.lineWidth = active ? 1.8 : 1.25;
-        ctx.stroke();
-        if (active) {
-          ctx.fillStyle = "#ffe4aa";
-          ctx.fill();
-        }
-      }
-
-      const labels = [];
-      markers.sort((previous, next) => Number(next.active) - Number(previous.active));
-      for (const { tip, dx, dy, active, note } of markers) {
-        if (!note) continue;
-        const noteHalfWidth = Math.max(noteRadius, Math.ceil(ctx.measureText(note).width / 2) + 3);
-        const distance = Math.hypot(noteHalfWidth * dx, noteRadius * dy) + ringRadius + 5;
-        const marginX = noteHalfWidth + 2;
-        const marginY = noteRadius + 2;
-        let position;
-        for (const [outward, offset] of [[1, 0], [1, -1], [1, 1], [2, 0], [2, -1], [2, 1]]) {
-          const x = clamp(tip.x + dx * distance * outward - dy * offset * noteHalfWidth, marginX, width - marginX);
-          const y = clamp(tip.y + dy * distance * outward + dx * offset * noteRadius, marginY, height - marginY);
-          if (labels.every((item) => Math.hypot((item.x - x) / (item.halfWidth + noteHalfWidth + 2),
-            (item.y - y) / (noteRadius * 2 + 2)) > 1)) {
-            position = { x, y, halfWidth: noteHalfWidth };
-            break;
-          }
-        }
-        if (!position) continue;
-        const { x, y } = position;
-        labels.push(position);
-        const reach = Math.hypot(x - tip.x, y - tip.y);
-        if (reach > 0) {
-          const linkX = (x - tip.x) / reach;
-          const linkY = (y - tip.y) / reach;
-          const labelEdge = 1 / Math.hypot(linkX / noteHalfWidth, linkY / noteRadius);
-          if (reach > ringRadius + labelEdge + 3) {
-            ctx.strokeStyle = active ? "rgba(255,225,175,.75)" : "rgba(197,233,236,.40)";
-            ctx.lineWidth = 0.8;
-            ctx.beginPath();
-            ctx.moveTo(tip.x + linkX * (ringRadius + 1), tip.y + linkY * (ringRadius + 1));
-            ctx.lineTo(x - linkX * labelEdge, y - linkY * labelEdge);
-            ctx.stroke();
-          }
-        }
-        ctx.beginPath();
-        ctx.ellipse(x, y, noteHalfWidth, noteRadius, 0, 0, TAU);
-        ctx.fillStyle = active ? "#ffe4aa" : "rgba(12,25,34,.82)";
-        ctx.fill();
-        ctx.lineWidth = 0.8;
-        ctx.strokeStyle = active ? "#fff3d2" : "rgba(199,239,243,.54)";
-        ctx.stroke();
-        ctx.fillStyle = active ? "#2e2419" : "#e4faf6";
-        ctx.fillText(note, x, y + 0.6);
-      }
-      ctx.restore();
-    }
-
     instrumentScene(t, audio, gesture, camera, intensity, hands = [], metrics = {}, mirrorCamera = true) {
       const { ctx, width, height } = this;
       const hasCamera = canDraw(camera);
-      const fingerPlay = metrics.instrumentMode === "fingers";
       const scale = Math.min(width, height);
       const bass = clamp(audio.bass ?? 0);
       const energy = clamp(audio.energy ?? 0);
@@ -1953,7 +1857,7 @@
         this.drawInstrumentBackdrop();
       }
 
-      const pairs = fingerPlay ? [] : hands.flatMap((hand) => {
+      const pairs = hands.flatMap((hand) => {
         const { landmarks } = hand;
         const tips = [landmarks?.[8], landmarks?.[4]];
         if (tips.some((point) => !Number.isFinite(point?.x) || !Number.isFinite(point?.y))) return [];
@@ -1965,10 +1869,10 @@
       const defaultX = gesture.active && !hasCamera ? lerp(width / 2, clamp(gesture.x ?? 0.5) * width, 0.22) : width / 2;
       const defaultY = gesture.active && !hasCamera
         ? lerp(height / 2, clamp(gesture.y ?? 0.5) * height, 0.23)
-        : height * (fingerPlay && hasCamera ? 0.72 : 0.5);
+        : height / 2;
       const centerX = useBothHands ? clamp((left.x + right.x) / 2, width * 0.12, width * 0.88) : defaultX;
       const centerY = useBothHands ? clamp((left.y + right.y) / 2, height * 0.13, height * 0.87) : defaultY;
-      const fallbackSpan = hasCamera && !fingerPlay ? Math.min(width * 0.34, scale * 0.71) : Math.min(width * 0.64, height * 1.42);
+      const fallbackSpan = hasCamera ? Math.min(width * 0.34, scale * 0.71) : Math.min(width * 0.64, height * 1.42);
       const span = useBothHands ? Math.min(right.x - left.x, width * 0.86) : fallbackSpan;
       const baseHeight = useBothHands ? clamp((left.b.y - left.a.y + right.b.y - right.a.y) * 0.8, scale * 0.16, scale * 0.43) : scale * (hasCamera ? 0.34 : 0.49);
       const barCount = Math.round(clamp(span / 5.7, 15, hasCamera ? 43 : 95));
@@ -2043,7 +1947,7 @@
       ctx.stroke();
       ctx.strokeStyle = trace;
       ctx.lineWidth = clamp(stride * 0.44, 1, 2.6);
-      ctx.globalAlpha = hasCamera && !pairs.length ? (fingerPlay ? 0.69 : 0.38) : 0.96;
+      ctx.globalAlpha = hasCamera && !pairs.length ? 0.38 : 0.96;
       ctx.stroke();
 
       ctx.globalAlpha = 0.23;
@@ -2072,7 +1976,7 @@
       }
 
       const hasVoice = Number.isFinite(frequency) && frequency > 0;
-      if (!fingerPlay && (pairs.length || hasVoice)) {
+      if (pairs.length || hasVoice) {
         const fontSize = Math.max(11, Math.min(15, scale * 0.026));
         ctx.font = `500 ${fontSize}px system-ui, sans-serif`;
         const label = (value, x, y, align) => {
@@ -2104,7 +2008,6 @@
         }
       }
       ctx.restore();
-      if (fingerPlay && hasCamera) this.drawFingerNotes(t, metrics.fingers ?? [], camera, mirrorCamera);
     }
 
     handMark(x, y, color, opacity, radius) {

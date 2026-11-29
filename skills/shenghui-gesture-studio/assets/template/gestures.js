@@ -22,38 +22,14 @@
   const clamp = (value) => Math.max(0, Math.min(1, value));
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
-  function jointAlignment(a, b, c) {
-    const dot = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) + (b.z - a.z) * (c.z - b.z);
-    return dot / Math.max(distance(a, b) * distance(b, c), 1e-8);
-  }
-
   function fingerReach(points, [knuckle, joint, tip], scale) {
     const a = points[knuckle];
     const b = points[joint];
     const c = points[tip];
-    const cosine = jointAlignment(a, b, c);
+    const dot = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) + (b.z - a.z) * (c.z - b.z);
+    const cosine = dot / Math.max(distance(a, b) * distance(b, c), 1e-8);
     const reach = (distance(c, points[0]) - distance(b, points[0])) / scale;
     return Math.min((cosine - 0.55) / 0.2, (reach - 0.08) / 0.08);
-  }
-
-  function settleFingers(track, reaches, timestamp, tracked) {
-    for (let finger = 0; finger < reaches.length; finger += 1) {
-      const bit = 1 << (finger + 1);
-      const raised = reaches[finger] > (track.fingerMask & bit ? -0.28 : 0);
-      if (raised !== Boolean(track.fingerCandidates & bit)) {
-        track.fingerCandidates ^= bit;
-        track.fingerChangedAt[finger] = timestamp;
-      }
-      // A decisive movement on a tracked hand can play or release a note on the same frame.
-      if (reaches[finger] < -0.85) {
-        track.fingerMask &= ~bit;
-      } else if (tracked && reaches[finger] >= 0.8) {
-        track.fingerMask |= bit;
-      } else if (timestamp - track.fingerChangedAt[finger] >= 27) {
-        if (raised) track.fingerMask |= bit;
-        else track.fingerMask &= ~bit;
-      }
-    }
   }
 
   function describeHand(landmarks, worldLandmarks, side, aspectRatio) {
@@ -65,8 +41,7 @@
       x: p.x + landmarks[index].x / palmPoints.length,
       y: p.y + landmarks[index].y / palmPoints.length,
     }), { x: 0, y: 0 });
-    const reaches = fingers.map((finger) => fingerReach(metric, finger, scale));
-    const extended = reaches.map((reach) => reach > 0);
+    const extended = fingers.map((finger) => fingerReach(metric, finger, scale) > 0);
     const extendedCount = extended.filter(Boolean).length;
     const contacts = fingers.map((finger) => distance(metric[4], metric[finger[2]]) / scale);
     const nearestFinger = contacts.indexOf(Math.min(...contacts));
@@ -83,7 +58,6 @@
       pinchY: clamp((landmarks[4].y + landmarks[8].y) * 0.5),
       pinch: clamp((contacts[0] - 0.15) / 1.35),
       thumbDistance: contacts[0], nearestFinger, fingerDistance: contacts[nearestFinger],
-      reaches,
       landmarks: landmarks.map(({ x, y, z }) => ({ x: 1 - x, y, z })),
     };
   }
@@ -440,7 +414,6 @@
           lastSeen: timestamp, pose: 'idle', candidate: 'idle', poseSince: timestamp,
           pinched: false, pinchCandidateSince: null,
           contact: -1, pendingContact: -1, contactSince: timestamp,
-          fingerMask: 0, fingerCandidates: 0, fingerChangedAt: new Float64Array(fingers.length),
         };
         const elapsed = timestamp - track.lastSeen;
         const palmTravel = Math.hypot(hand.x - track.x, hand.y - track.y);
@@ -453,7 +426,6 @@
         track.side = hand.side;
         track.lastSeen = timestamp;
         track.landmarks = hand.landmarks;
-        settleFingers(track, hand.reaches, timestamp, matchIndex >= 0);
 
         let poseChanged = false;
         if (track.candidate !== hand.pose) { track.candidate = hand.pose; track.poseSince = timestamp; }
@@ -489,7 +461,7 @@
         pinchX: track.pinchX, pinchY: track.pinchY, pinched: track.pinched,
         pinch: track.pinch, open: track.pose === 'open', fist: track.pose === 'fist', point: track.pose === 'point',
         poseCandidate: track.candidate,
-        landmarks: track.landmarks, fingerMask: track.fingerMask,
+        landmarks: track.landmarks,
       }));
       this.lastResult = { ...empty, ...hands[0], hands, active: true };
       // The index controls the glide. Thumb-to-middle contact is the kick gesture on either hand.

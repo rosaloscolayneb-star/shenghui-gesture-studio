@@ -8,10 +8,6 @@
     instrument: { hint: '按住画面，左右调音量、上下调音高', live: '左手合拢静音 · 右手张开升高音', surface: '按住回车演奏，A S D F 打鼓' },
     video: { hint: '移动鼠标擦雾 · 按住蓄雪，松开发射', live: '食指擦雾 · 握拳蓄雪 · 张掌发射', surface: '按住回车蓄雪，松开发射' },
   };
-  const fingerHints = { hint: '点琴键或按数字键 1–4 试弹', live: '伸出食指到小指 · 多指可以合奏', surface: '按回车试音，数字键 1 到 4 弹奏' };
-  const fingerIntervals = [0, 2, 4, 7];
-  const bellPhrase = [2, 2, 2, 2, 2, 2, 2, 3, 0, 1, 2];
-  const fingerFlashDuration = 230;
   const app = byId('app');
   const hero = byId('top');
   const heroPlay = byId('hero-play');
@@ -49,13 +45,7 @@
   const gestureStatus = byId('gesture-status');
   const shapeButtons = Array.from(document.querySelectorAll('[data-tree-shape]'));
   const pads = Array.from(document.querySelectorAll('[data-pad]'));
-  const fingerKeys = Array.from(document.querySelectorAll('[data-finger-key]'));
-  const fingerNotes = fingerKeys.map((key) => key.querySelector('b').textContent);
-  const melodyToggle = byId('melody-toggle');
-  const melodyScore = byId('melody-score');
-  const melodyReplay = byId('melody-replay');
-  const instrumentButtons = Array.from(document.querySelectorAll('[data-instrument-style]'));
-  const instrumentGuides = Array.from(document.querySelectorAll('[data-instrument-guide]'));
+  const timbreButtons = Array.from(document.querySelectorAll('[data-glide-timbre]'));
   const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
   const guides = Array.from(document.querySelectorAll('[data-mode-guide]'));
   const meters = Array.from(byId('performance').children);
@@ -67,11 +57,6 @@
   const pointer = { x: 0.5, y: 0.55, dx: 0, dy: 0, active: false, down: false, since: 0, vectorAt: -Infinity, treeTap: null };
   const motion = { x: 0.5, y: 0.55, dx: 0, dy: 0, speed: 0, tracked: false, at: 0, vectorAt: -Infinity, cameraSpace: true };
   let mode = 'music';
-  let instrumentMode = 'fingers';
-  let melodyPosition = null;
-  let fingerInputRevision = 0;
-  const heldFingerNotes = new Map();
-  const keyFlashUntil = new Float64Array(fingerIntervals.length);
   let cameraState = 'off';
   let beat = false;
   let beatRequested = false;
@@ -170,7 +155,6 @@
     else if (state === 'error') notice(message, { error: true, sticky: true });
     else notice();
     if (state === 'off' || state === 'error') {
-      heldFingerNotes.clear();
       memoryAim = null;
       memoryPinchUsed = false;
       if (memorySource === 'camera') setMemory(null);
@@ -180,11 +164,6 @@
   }
 
   function updateControls() {
-    byId('drum-pads').hidden = instrumentMode !== 'glide';
-    byId('finger-keys').hidden = instrumentMode !== 'fingers';
-    melodyToggle.hidden = instrumentMode !== 'fingers';
-    for (const button of instrumentButtons) button.setAttribute('aria-pressed', String(button.dataset.instrumentStyle === instrumentMode));
-    for (const guide of instrumentGuides) guide.hidden = guide.dataset.instrumentGuide !== instrumentMode;
     recordButton.hidden = mode !== 'instrument';
     photoButton.hidden = mode !== 'video';
     photoButton.disabled = stage.dataset.camera !== 'on';
@@ -319,16 +298,12 @@
       notice('请先结束录制，再切换效果。');
       return false;
     }
-    if (melodyPosition !== null) setMelody(null);
     audio.voice({ midi: 60, volume: 0, active: false });
-    fingerInputRevision++;
-    heldFingerNotes.clear();
-    keyFlashUntil.fill(0);
     mode = next;
     if (next === 'instrument' && (camera.srcObject || cameraState === 'requesting')) startSound();
     app.dataset.mode = next;
     stage.setAttribute('aria-labelledby', `tab-${next}`);
-    surface.setAttribute('aria-label', next === 'instrument' && instrumentMode === 'fingers' ? fingerHints.surface : modes[next].surface);
+    surface.setAttribute('aria-label', modes[next].surface);
     for (const tab of tabs) {
       const selected = tab.dataset.mode === next;
       tab.setAttribute('aria-selected', String(selected));
@@ -369,7 +344,7 @@
   }
 
   function triggerPad(track) {
-    if (mode !== 'instrument' || instrumentMode !== 'glide') return;
+    if (mode !== 'instrument') return;
     void audio.tap(track).catch(() => notice('无法发声，请再点击鼓垫。', { error: true }));
     const pad = pads[track];
     if (pad) {
@@ -377,71 +352,6 @@
       setTimeout(() => pad.classList.remove('flash'), 130);
     }
     burst = 0.92;
-  }
-
-  function setMelody(position) {
-    melodyPosition = position;
-    const active = position !== null;
-    const finished = position === bellPhrase.length;
-    melodyScore.hidden = !active;
-    melodyToggle.setAttribute('aria-expanded', String(active));
-    melodyToggle.textContent = active ? '退出跟弹' : '跟弹《铃儿响叮当》';
-    melodyReplay.hidden = !finished;
-    const target = active && !finished ? bellPhrase[position] : -1;
-    fingerKeys.forEach((key, finger) => key.classList.toggle('melody-next', finger === target));
-    if (!active) return;
-    const notes = byId('melody-notes');
-    if (!notes.children.length) {
-      for (const finger of bellPhrase) {
-        const note = document.createElement('span');
-        note.textContent = fingerNotes[finger];
-        notes.appendChild(note);
-      }
-    }
-    Array.from(notes.children).forEach((note, index) => {
-      note.dataset.step = index < position ? 'played' : index === position ? 'next' : 'waiting';
-    });
-    byId('melody-count').textContent = `${position} / ${bellPhrase.length}`;
-    const repeatTip = position > 0 && bellPhrase[position - 1] === target && cameraState === 'ready' ? '，收回再伸' : '';
-    byId('melody-cue').textContent = finished ? '弹完了！可以再来一次。'
-      : `第 ${position + 1} 音 · ${fingerNotes[target]}（${fingerKeys[target].querySelector('span').textContent}）${repeatTip}`;
-  }
-
-  function matchMelody(onsets) {
-    if (melodyPosition === null || melodyPosition >= bellPhrase.length || !onsets) return;
-    const target = bellPhrase[melodyPosition];
-    if (onsets === (1 << target)) setMelody(melodyPosition + 1);
-    else byId('melody-cue').textContent = `试试单独弹 ${fingerNotes[target]}（${fingerKeys[target].querySelector('span').textContent}）· 第 ${melodyPosition + 1} 音`;
-  }
-
-  async function triggerFingerKey(finger) {
-    if (mode !== 'instrument' || instrumentMode !== 'fingers') return;
-    const revision = fingerInputRevision;
-    const pitch = 67 + fingerIntervals[finger];
-    try {
-      if (!audio.fingerNote(pitch)) {
-        await audio.enable();
-        if (revision !== fingerInputRevision || !audio.fingerNote(pitch)) return;
-      }
-      keyFlashUntil[finger] = performance.now() + fingerFlashDuration;
-      matchMelody(1 << finger);
-    } catch {
-      if (revision === fingerInputRevision) notice('无法播放音符，请再点一次琴键。', { error: true });
-    }
-  }
-
-  function switchInstrumentStyle(next) {
-    if (next === instrumentMode) return;
-    if (melodyPosition !== null) setMelody(null);
-    instrumentMode = next;
-    fingerInputRevision++;
-    heldFingerNotes.clear();
-    keyFlashUntil.fill(0);
-    pointer.down = false;
-    audio.voice({ midi: 60, volume: 0, active: false });
-    if (camera.srcObject) startSound();
-    surface.setAttribute('aria-label', next === 'fingers' ? fingerHints.surface : modes.instrument.surface);
-    updateControls();
   }
 
   function scatter(next = !scattered) {
@@ -627,40 +537,11 @@
     return snowGrip ?? (hand && { ...hand, cameraSpace: true, active: true });
   }
 
-  function playFingers(left, right, now, speed) {
-    const fingers = [];
-    let onsets = 0;
-    for (const [hand, root] of [[left, 55], [right, 67]]) {
-      if (!hand) continue;
-      for (const [keyIndex, interval] of fingerIntervals.entries()) {
-        const finger = keyIndex + 1;
-        const key = hand.trackId * fingerIntervals.length + keyIndex;
-        const active = Boolean(hand.fingerMask & (1 << finger));
-        fingers.push({ hand, finger, active, note: fingerNotes[keyIndex] });
-        if (!active) {
-          heldFingerNotes.delete(key);
-          continue;
-        }
-        if (!heldFingerNotes.has(key)) {
-          if (!audio.fingerNote(root + interval)) continue;
-          onsets |= 1 << keyIndex;
-          keyFlashUntil[keyIndex] = now + fingerFlashDuration;
-        }
-        heldFingerNotes.set(key, now);
-      }
-    }
-    // A brief tracking dropout does not replay a held chord.
-    for (const [key, seen] of heldFingerNotes) if (now - seen > 140) heldFingerNotes.delete(key);
-    matchMelody(onsets);
-    return { instrumentMode: 'fingers', fingers, speed };
-  }
-
-  function playInstrument(cameraHand, now) {
+  function playInstrument(cameraHand) {
     const [screenLeft, screenRight] = [...cameraHand.hands].sort((a, b) => a.x - b.x);
     const right = cameraHand.hands.find((hand) => hand.side === 'right') ?? screenRight;
     const left = cameraHand.hands.find((hand) => hand !== right && hand.side === 'left')
       ?? (screenLeft === right ? screenRight : screenLeft);
-    if (instrumentMode === 'fingers') return playFingers(left, right, now, motion.speed);
     if (cameraHand.fresh) {
       for (const pad of cameraHand.pads ?? []) triggerPad(pad);
     }
@@ -673,7 +554,7 @@
       ? clamp(Math.hypot(pointer.dx, pointer.dy) * 18) * Math.exp(-(performance.now() - pointer.vectorAt) / 230)
       : motion.speed;
     const frequency = audio.voice({ midi, volume, active }) ?? 0;
-    return { instrumentMode: 'glide', volume, frequency, speed, volumeHand: left, frequencyHand: right };
+    return { volume, frequency, speed, volumeHand: left, frequencyHand: right };
   }
 
   function cancelStagePointer() {
@@ -681,7 +562,7 @@
     pointer.active = false;
     pointer.treeTap = null;
     clearSnowCharge();
-    if (mode === 'instrument' && instrumentMode === 'glide') {
+    if (mode === 'instrument') {
       audio.voice({ midi: 60, volume: 0, active: false });
     }
   }
@@ -689,7 +570,6 @@
   function pauseStageInput() {
     cancelStagePointer();
     memoryAim = null;
-    fingerInputRevision++;
     motion.tracked = false;
     motion.speed = 0;
     lastPaint = nextPaint = 0;
@@ -736,7 +616,7 @@
     let frostClear = null;
     let instrumentMetrics = null;
     let memoryCursor = null;
-    const activeHints = mode === 'instrument' && instrumentMode === 'fingers' ? fingerHints : modes[mode];
+    const activeHints = modes[mode];
     let hint = cameraState === 'ready' ? activeHints.live : activeHints.hint;
     if (mode === 'music') {
       if (cameraHand.newOpen && !cameraHand.pinched) {
@@ -784,10 +664,9 @@
       else if (charge > 0) hint = `正在蓄雪 · ${Math.round(charge * 100)}%`;
       else if (burst > 0.3) hint = '雪球已发射';
     } else {
-      instrumentMetrics = playInstrument(cameraHand, now);
+      instrumentMetrics = playInstrument(cameraHand);
       if (pointer.down) control = pointer;
-      if (cameraState === 'ready' && instrumentMode === 'fingers' && !cameraHand.hands.length) hint = '手掌朝镜头，伸出食指到小指中的任意一根';
-      if (cameraState === 'ready' && instrumentMode === 'glide' && cameraHand.hands.length < 2 && !pointer.down) hint = '单手可以敲底鼓 · 双手入镜可控制滑音';
+      if (cameraState === 'ready' && cameraHand.hands.length < 2 && !pointer.down) hint = '单手可以敲底鼓 · 双手入镜可控制滑音';
     }
 
     const metrics = audio.analyze();
@@ -806,10 +685,6 @@
     if (heroVisible) updateHolidayPulse(metrics, now, dt);
     burst = Math.max(0, burst - dt * 2.9);
     if (burst === 0 && launch && renderer.lastLaunchId === launch.id) launch = null;
-    if (mode === 'instrument' && instrumentMode === 'fingers') {
-      fingerKeys.forEach((key, finger) => key.classList.toggle('flash', now < keyFlashUntil[finger]
-        || instrumentMetrics.fingers.some((item) => item.finger === finger + 1 && item.active)));
-    }
     if (now - lastUI > 54) {
       if (mode === 'video' && bellTargets[bellHits] && !bellInFlight && snowGrip?.confirmed && renderer.bellAimReady) {
         hint = '已瞄准，张掌发射';
@@ -953,18 +828,12 @@
   });
   window.addEventListener('pageshow', requestFrame);
   pads.forEach((pad, index) => pad.addEventListener('click', () => triggerPad(index)));
-  fingerKeys.forEach((key, index) => key.addEventListener('click', () => { void triggerFingerKey(index); }));
-  melodyToggle.addEventListener('click', () => {
-    fingerInputRevision++;
-    if (melodyPosition !== null) setMelody(null);
-    else { startSound(); setMelody(0); }
-  });
-  melodyReplay.addEventListener('click', () => {
-    fingerInputRevision++;
-    setMelody(0);
-    melodyToggle.focus();
-  });
-  instrumentButtons.forEach((button) => button.addEventListener('click', () => switchInstrumentStyle(button.dataset.instrumentStyle)));
+  for (const button of timbreButtons) {
+    button.addEventListener('click', () => {
+      audio.setGlideTimbre(button.dataset.glideTimbre);
+      for (const option of timbreButtons) option.setAttribute('aria-pressed', String(option === button));
+    });
+  }
   recordButton.addEventListener('click', () => { void toggleRecord(); });
   spreadButton.addEventListener('click', () => { setMemory(null); scatter(); });
   memoryButton?.addEventListener('click', () => { if (memory === null) nextMemory(1, true); else setMemory(null); });
@@ -997,10 +866,6 @@
     positionFromEvent(event);
     if (mode === 'music') {
       pointer.treeTap = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
-      return;
-    }
-    if (mode === 'instrument' && instrumentMode === 'fingers') {
-      void triggerFingerKey(Math.min(fingerKeys.length - 1, Math.floor(pointer.x * fingerKeys.length)));
       return;
     }
     surface.setPointerCapture(event.pointerId);
@@ -1047,7 +912,6 @@
     if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat || pointer.down) return;
     event.preventDefault();
     if (mode === 'music') { if (memory !== null) setMemory(null); else scatter(); return; }
-    if (mode === 'instrument' && instrumentMode === 'fingers') { void triggerFingerKey(2); return; }
     const useAim = mode === 'video' && Boolean(bellTargets[bellHits]);
     pointer.owner = event.key;
     Object.assign(pointer, { active: true, down: true, x: useAim ? pointer.x : 0.5, y: useAim ? pointer.y : 0.55, dx: 0, dy: 0, since: performance.now(), vectorAt: -Infinity });
@@ -1072,13 +936,6 @@
     }
     if (event.defaultPrevented || event.target.closest?.('input, textarea, select, [contenteditable]') || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
     if (mode !== 'instrument' || !stageVisible || event.key.length !== 1) return;
-    const finger = '1234'.indexOf(event.key);
-    if (instrumentMode === 'fingers' && finger >= 0) {
-      event.preventDefault();
-      void triggerFingerKey(finger);
-      return;
-    }
-    if (instrumentMode !== 'glide') return;
     const pad = 'asdf'.indexOf(event.key.toLowerCase());
     if (pad >= 0) {
       event.preventDefault();
