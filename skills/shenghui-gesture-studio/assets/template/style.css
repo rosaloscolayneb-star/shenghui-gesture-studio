@@ -343,8 +343,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   color: #ffdfaa; font-size: .88rem; font-variant-numeric: tabular-nums; pointer-events: none;
 }
 .instrument-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 13px; }
-.instrument-timbres { display: flex; align-items: center; gap: 4px; }
-.instrument-timbres .utility { padding-inline: 12px; }
+.instrument-voice { color: var(--stage-accent); font-size: .85rem; font-weight: 630; padding-inline: 2px; }
 .beat-control { display: inline-flex; align-items: center; gap: 3px; padding-right: 6px; border-radius: 6px; background: #edca8810; }
 #beat-button { color: #f0e3c9; }
 #beat-button[aria-pressed=true] { color: #ffe5b7; }

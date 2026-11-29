@@ -36,10 +36,7 @@
     [24.38, 0.008, 0.11],
   ];
   const glideScale = [55, 57, 59, 62, 64, 67, 69, 71, 74, 76, 79];
-  const glideTimbres = {
-    flute: { partials: [0, 1, 0.14, 0.085, 0.023, 0.06, 0.012, 0.024, 0.006, 0.007], cutoff: 2400, level: 0.91, attack: 0.026 },
-    sheng: { partials: [0, 1, 0.31, 0.195, 0.093, 0.080, 0.03, 0.025, 0.009, 0.006], cutoff: 1900, level: 0.92, attack: 0.033 },
-  };
+  const glidePartials = [0, 1, 0.29, 0.115, 0.042, 0.028, 0.01, 0.005];
 
   class SoundAudio {
     constructor() {
@@ -58,7 +55,6 @@
       this.lastVoiceGain = 0;
       this.glideNote = null;
       this.glideReleasedAt = -Infinity;
-      this.glideTimbre = 'flute';
       this.fingerVoices = new Map();
       window.addEventListener?.('pagehide', () => this.stopMicrophone());
       window.document?.addEventListener('visibilitychange', () => {
@@ -469,78 +465,58 @@
       noise.stop(at + duration + 0.01);
     }
 
-    setGlideTimbre(timbre) {
-      if (!Object.hasOwn(glideTimbres, timbre) || this.glideTimbre === timbre) return;
-      this.glideTimbre = timbre;
-      if (!this.glideMix) return;
-      const now = this.context.currentTime;
-      for (const [name, gain] of Object.entries(this.glideMix)) {
-        gain.gain.setTargetAtTime(name === timbre ? glideTimbres[name].level : 0, now, 0.018);
-      }
-    }
-
     createGlideVoice(context) {
       const now = context.currentTime;
       this.voiceGain = context.createGain();
       this.voiceGain.gain.value = 0;
       this.voiceGain.connect(this.bus);
 
-      // Both timbres follow one pitch envelope so a crossfade never changes the note.
-      const pitch = context.createConstantSource();
-      this.voiceFrequency = pitch.offset;
-      this.voiceFrequency.value = 440;
-      this.glideMix = {};
-      for (const [name, { partials, cutoff, level }] of Object.entries(glideTimbres)) {
-        const oscillator = context.createOscillator();
-        oscillator.frequency.value = 0;
-        oscillator.setPeriodicWave(context.createPeriodicWave(new Float32Array(partials.length), Float32Array.from(partials)));
-        pitch.connect(oscillator.frequency);
+      const oscillator = context.createOscillator();
+      oscillator.setPeriodicWave(context.createPeriodicWave(new Float32Array(glidePartials.length), Float32Array.from(glidePartials)));
+      this.voiceFrequency = oscillator.frequency;
 
-        const filter = context.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.value = cutoff;
-        filter.Q.value = -4;
-        const mix = this.glideMix[name] = context.createGain();
-        mix.gain.value = name === this.glideTimbre ? level : 0;
-        oscillator.connect(filter).connect(mix).connect(this.voiceGain);
-        if (name === 'flute') this.addFluteAir(context, oscillator, filter, now);
-        else this.addShengBreath(context, filter, now);
-        oscillator.start(now);
-      }
-      pitch.start(now);
+      const body = context.createBiquadFilter();
+      body.type = 'lowpass';
+      body.frequency.value = 1850;
+      body.Q.value = -4;
+      this.voiceToneCutoff = body.frequency;
+      this.lastVoiceToneCutoff = body.frequency.value;
+      oscillator.connect(body).connect(this.voiceGain);
+      oscillator.start(now);
+
+      const vibrato = context.createOscillator();
+      vibrato.frequency.value = 4.65;
+      const depth = context.createGain();
+      depth.gain.value = 0.8;
+      this.voiceVibratoDepth = depth.gain;
+      vibrato.connect(depth).connect(oscillator.detune);
+      vibrato.start(now);
+      this.createGlideBreath(context, now);
     }
 
-    addFluteAir(context, oscillator, output, now) {
+    createGlideBreath(context, now) {
       const air = context.createBufferSource();
       air.buffer = this.noise;
       air.loop = true;
       const airBand = context.createBiquadFilter();
       airBand.type = 'bandpass';
-      airBand.frequency.value = 1450;
-      airBand.Q.value = 0.72;
-      const airLevel = context.createGain();
-      airLevel.gain.value = 0.15;
-      air.connect(airBand).connect(airLevel).connect(output);
+      airBand.frequency.value = 1350;
+      airBand.Q.value = 0.9;
+      const softenAir = context.createBiquadFilter();
+      softenAir.type = 'lowpass';
+      softenAir.frequency.value = 2350;
+      softenAir.Q.value = -4;
+      const steadyAir = context.createGain();
+      steadyAir.gain.value = 0;
+      this.voiceBreath = steadyAir.gain;
+      this.lastVoiceBreath = 0;
+      const attackAir = context.createGain();
+      attackAir.gain.value = 0;
+      this.voiceBreathAttack = attackAir.gain;
+      air.connect(airBand).connect(softenAir);
+      softenAir.connect(steadyAir).connect(this.voiceGain);
+      softenAir.connect(attackAir).connect(this.voiceGain);
       air.start(now);
-
-      const vibrato = context.createOscillator();
-      vibrato.frequency.value = 5.15;
-      const depth = context.createGain();
-      depth.gain.value = 7;
-      vibrato.connect(depth).connect(oscillator.detune);
-      vibrato.start(now);
-    }
-
-    addShengBreath(context, filter, now) {
-      this.shengCutoff = filter.frequency;
-      this.lastShengCutoff = filter.frequency.value;
-      // Vary reed brightness gently, without wobbling the held pitch.
-      const breath = context.createOscillator();
-      const depth = context.createGain();
-      breath.frequency.value = 1.35;
-      depth.gain.value = 85;
-      breath.connect(depth).connect(this.shengCutoff);
-      breath.start(now);
     }
 
     voice({ midi, volume, active }) {
@@ -549,7 +525,7 @@
       const now = context.currentTime;
       if (!active) {
         if (this.lastVoiceGain !== 0) {
-          this.voiceGain.gain.setTargetAtTime(0, now, 0.032);
+          this.voiceGain.gain.setTargetAtTime(0, now, 0.028);
           this.lastVoiceGain = 0;
         }
         if (this.glideNote !== null) {
@@ -572,19 +548,33 @@
           this.voiceFrequency.cancelScheduledValues(now);
           this.voiceFrequency.setValueAtTime(frequency, now);
         } else {
-          this.voiceFrequency.setTargetAtTime(frequency, now, 0.039);
+          this.voiceFrequency.setTargetAtTime(frequency, now, 0.032);
         }
         this.lastVoiceFrequency = frequency;
       }
-      const breathPressure = clamp(Number(volume) || 0, 0, 1);
-      const cutoff = 1480 + breathPressure * 740 - Math.max(0, this.glideNote - 67) * 34;
-      if (Math.abs(this.lastShengCutoff - cutoff) > 12) {
-        this.shengCutoff.setTargetAtTime(cutoff, now, 0.06);
-        this.lastShengCutoff = cutoff;
+      const pressure = clamp(Number(volume) || 0, 0, 1);
+      const cutoff = 1510 + pressure * 780 - Math.max(0, this.glideNote - 67) * 40;
+      if (Math.abs(this.lastVoiceToneCutoff - cutoff) > 12) {
+        this.voiceToneCutoff.setTargetAtTime(cutoff, now, 0.048);
+        this.lastVoiceToneCutoff = cutoff;
       }
-      const gain = breathPressure * (0.23 - (this.glideNote - 55) * 0.002);
+      const breath = 0.105 + pressure * 0.135;
+      if (Math.abs(this.lastVoiceBreath - breath) > 0.005) {
+        this.voiceBreath.setTargetAtTime(breath, now, 0.045);
+        this.lastVoiceBreath = breath;
+      }
+      if (starting) {
+        // The breath is most audible at the start, and vibrato grows on held notes.
+        this.voiceBreathAttack.cancelScheduledValues(now);
+        this.voiceBreathAttack.setTargetAtTime(0.25, now, 0.008);
+        this.voiceBreathAttack.setTargetAtTime(0, now + 0.033, 0.055);
+        this.voiceVibratoDepth.cancelScheduledValues(now);
+        this.voiceVibratoDepth.setValueAtTime(0.8, now);
+        this.voiceVibratoDepth.setTargetAtTime(4.8, now + 0.14, 0.16);
+      }
+      const gain = pressure ** 0.86 * (0.205 - (this.glideNote - 55) * 0.0017);
       if (Math.abs(this.lastVoiceGain - gain) > 0.001 || (gain === 0 && this.lastVoiceGain !== 0)) {
-        this.voiceGain.gain.setTargetAtTime(gain, now, gain < this.lastVoiceGain ? 0.038 : glideTimbres[this.glideTimbre].attack);
+        this.voiceGain.gain.setTargetAtTime(gain, now, gain < this.lastVoiceGain ? 0.036 : 0.023);
         this.lastVoiceGain = gain;
       }
       return frequency;

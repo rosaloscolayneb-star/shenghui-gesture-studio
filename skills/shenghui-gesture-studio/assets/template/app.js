@@ -46,7 +46,6 @@
   const shapeButtons = Array.from(document.querySelectorAll('[data-tree-shape]'));
   const pads = Array.from(document.querySelectorAll('[data-pad]'));
   const padFlashTimers = [];
-  const timbreButtons = Array.from(document.querySelectorAll('[data-glide-timbre]'));
   const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
   const guides = Array.from(document.querySelectorAll('[data-mode-guide]'));
   const meters = Array.from(byId('performance').children);
@@ -830,12 +829,6 @@
   });
   window.addEventListener('pageshow', requestFrame);
   pads.forEach((pad, index) => pad.addEventListener('click', () => triggerPad(index)));
-  for (const button of timbreButtons) {
-    button.addEventListener('click', () => {
-      audio.setGlideTimbre(button.dataset.glideTimbre);
-      for (const option of timbreButtons) option.setAttribute('aria-pressed', String(option === button));
-    });
-  }
   recordButton.addEventListener('click', () => { void toggleRecord(); });
   spreadButton.addEventListener('click', () => { setMemory(null); scatter(); });
   memoryButton?.addEventListener('click', () => { if (memory === null) nextMemory(1, true); else setMemory(null); });

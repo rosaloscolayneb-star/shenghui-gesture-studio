@@ -18,6 +18,12 @@
     newPoint: false, newPinch: false, hands: Object.freeze([]), pads: Object.freeze([]), fresh: false,
   });
   const fingers = [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]];
+  const drumContacts = [null,
+    { immediate: 0.23, acquire: 0.34, release: 0.43 },
+    { immediate: 0.24, acquire: 0.36, release: 0.45 },
+    { immediate: 0, acquire: 0.25, release: 0.33 },
+  ];
+  const drumSettleTime = 24;
   const palmPoints = [0, 5, 9, 13, 17];
   const clamp = (value) => Math.max(0, Math.min(1, value));
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -57,9 +63,47 @@
       pinchX: clamp(1 - (landmarks[4].x + landmarks[8].x) * 0.5),
       pinchY: clamp((landmarks[4].y + landmarks[8].y) * 0.5),
       pinch: clamp((contacts[0] - 0.15) / 1.35),
-      thumbDistance: contacts[0], nearestFinger, fingerDistance: contacts[nearestFinger],
+      thumbDistance: contacts[0], nearestFinger, contacts,
       landmarks: landmarks.map(({ x, y, z }) => ({ x: 1 - x, y, z })),
     };
+  }
+
+  function strikeDrum(hand, track, timestamp) {
+    const { contacts, nearestFinger } = hand;
+    const rule = drumContacts[nearestFinger];
+    const gap = contacts[nearestFinger];
+    // Tip landmarks can stay apart when the pads meet. Give the middle and ring
+    // fingers more room only when the intended digit is clearly the closest.
+    const unambiguous = nearestFinger === 3 || contacts.every((otherGap, finger) => (
+      finger === nearestFinger || otherGap - gap >= (finger === 0 ? 0.085 : 0.055)
+    ));
+    const candidate = hand.pose !== 'fist' && rule && gap < rule.acquire && unambiguous ? nearestFinger : -1;
+
+    if (track.contact > 0) {
+      const heldRule = drumContacts[track.contact];
+      const heldGap = contacts[track.contact];
+      const movedToOtherFinger = candidate > 0 && candidate !== track.contact
+        && gap < rule.immediate && heldGap >= heldRule.acquire;
+      if (heldGap < heldRule.release && !movedToOtherFinger) {
+        track.releaseSince = null;
+        return -1;
+      }
+      track.releaseSince ??= timestamp;
+      const clearlyReleased = movedToOtherFinger || heldGap >= heldRule.release + 0.08;
+      if (!clearlyReleased && timestamp - track.releaseSince < drumSettleTime) return -1;
+      track.contact = -1;
+      track.releaseSince = null;
+    }
+
+    if (track.pendingContact !== candidate) {
+      track.pendingContact = candidate;
+      track.contactSince = timestamp;
+    }
+    if (candidate < 0 || (gap >= rule.immediate && timestamp - track.contactSince < drumSettleTime)) return -1;
+
+    track.contact = candidate;
+    track.pendingContact = -1;
+    return candidate;
   }
 
   function mediaError(error) {
@@ -413,7 +457,7 @@
           pinchX: hand.pinchX, pinchY: hand.pinchY, pinch: hand.pinch, glidePinch: hand.pinch,
           lastSeen: timestamp, pose: 'idle', candidate: 'idle', poseSince: timestamp,
           pinched: false, pinchCandidateSince: null,
-          contact: -1, pendingContact: -1, contactSince: timestamp, drumContact: false,
+          contact: -1, pendingContact: -1, contactSince: timestamp, releaseSince: null, drumContact: false,
         };
         const elapsed = timestamp - track.lastSeen;
         const palmTravel = Math.hypot(hand.x - track.x, hand.y - track.y);
@@ -426,7 +470,7 @@
         track.pinch += (hand.pinch - track.pinch) * pinchAmount;
         // Hold this hand's last glide position as the thumb moves to a percussion finger.
         track.drumContact = hand.pose !== 'fist' && hand.nearestFinger > 0
-          && hand.fingerDistance < (track.drumContact ? 0.46 : 0.37);
+          && hand.contacts[hand.nearestFinger] < (track.drumContact ? 0.46 : 0.37);
         if (!track.drumContact) track.glidePinch += (hand.pinch - track.glidePinch) * pinchAmount;
         if (hand.side !== 'unknown' || !track.side) track.side = hand.side;
         track.lastSeen = timestamp;
@@ -442,15 +486,7 @@
         const newPinch = pinched && !track.pinched;
         track.pinched = pinched;
 
-        const contactLimit = hand.nearestFinger === track.contact ? 0.33 : 0.25;
-        const contact = hand.fingerDistance < contactLimit && hand.pose !== 'fist' ? hand.nearestFinger : -1;
-        if (track.pendingContact !== contact) { track.pendingContact = contact; track.contactSince = timestamp; }
-        let strike = -1;
-        if (timestamp - track.contactSince >= 27 && track.contact !== contact) {
-          track.contact = contact;
-          strike = contact;
-        }
-
+        const strike = strikeDrum(hand, track, timestamp);
         current.push({ track, poseChanged, newPinch, strike });
       });
 
