@@ -2945,6 +2945,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   const modelUrl = standalone
     ? 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
     : `${visionUrl}/hand_landmarker.task`;
+  const detectorTimeout = 25000;
+  const runtimeTimeout = 15000;
+  const frozenFrameTimeout = 350;
   const empty = Object.freeze({
     active: false, x: 0.5, y: 0.5, indexX: 0.5, indexY: 0.5,
     pinchX: 0.5, pinchY: 0.5, pinch: 1, pinched: false,
@@ -3057,8 +3060,14 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       this.stream = null;
       this.detector = null;
       this.delegate = null;
+      this.runtime = null;
+      this.runtimeRetry = 0;
       this.assets = null;
+      this.modelRequest = null;
+      this.wasmPreloaded = false;
       this.detectorWork = Promise.resolve();
+      this.detectorCreating = false;
+      this.detectorCreationExpired = false;
       this.pending = null;
       this.generation = 0;
       this.trackSerial = 0;
@@ -3132,24 +3141,75 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       return this.loadDetector(generation);
     }
 
-    loadAssets() {
-      if (!this.assets) {
-        const runtime = import(`${visionUrl}/vision_bundle.mjs`).then(async ({ FilesetResolver, HandLandmarker }) => {
+    loadRuntime() {
+      if (!this.runtime) {
+        const runtimeUrl = new URL(`${visionUrl}/vision_bundle.mjs`);
+        // A failed module import can be cached for the lifetime of the page.
+        if (this.runtimeRetry) runtimeUrl.searchParams.set('retry', this.runtimeRetry);
+        const loading = import(runtimeUrl.href).then(async ({ FilesetResolver, HandLandmarker }) => {
           const fileset = await FilesetResolver.forVisionTasks(`${visionUrl}/wasm`);
-          preload(fileset.wasmLoaderPath, 'script');
-          preload(fileset.wasmBinaryPath, 'fetch');
           return { HandLandmarker, fileset };
         });
-        const model = fetch(modelUrl).then(async (response) => {
-          if (!response.ok) throw new Error(`Hand model request failed (${response.status})`);
-          return new Uint8Array(await response.arrayBuffer());
+        let timer;
+        const deadline = new Promise((_, reject) => {
+          timer = window.setTimeout(() => reject(new Error('Hand runtime request timed out')), runtimeTimeout);
         });
-        this.assets = Promise.all([runtime, model]).then(([runtime, modelAssetBuffer]) => ({ ...runtime, modelAssetBuffer })).catch((error) => {
-          this.assets = null;
+        this.runtime = Promise.race([loading, deadline]).catch((error) => {
+          this.runtime = null;
+          this.runtimeRetry++;
+          throw error;
+        }).finally(() => window.clearTimeout(timer));
+      }
+      return this.runtime;
+    }
+
+    async loadModel() {
+      const controller = new AbortController();
+      this.modelRequest = controller;
+      const timer = window.setTimeout(() => controller.abort(), detectorTimeout);
+      try {
+        const response = await fetch(modelUrl, { signal: controller.signal });
+        if (!response.ok) throw new Error(`Hand model request failed (${response.status})`);
+        return new Uint8Array(await response.arrayBuffer());
+      } finally {
+        window.clearTimeout(timer);
+        if (this.modelRequest === controller) this.modelRequest = null;
+      }
+    }
+
+    cancelModelLoad() {
+      const request = this.modelRequest;
+      if (!request) return;
+      this.modelRequest = null;
+      this.assets = null;
+      request.abort();
+    }
+
+    loadAssets() {
+      if (!this.assets) {
+        const runtime = this.loadRuntime().then((runtime) => {
+          if (this.assets === assets && !this.wasmPreloaded) {
+            preload(runtime.fileset.wasmLoaderPath, 'script');
+            preload(runtime.fileset.wasmBinaryPath, 'fetch');
+            this.wasmPreloaded = true;
+          }
+          return runtime;
+        });
+        const assets = Promise.all([runtime, this.loadModel()]).then(([runtime, modelAssetBuffer]) => ({ ...runtime, modelAssetBuffer })).catch((error) => {
+          if (this.assets === assets) {
+            this.assets = null;
+            this.cancelModelLoad();
+          }
           throw error;
         });
+        this.assets = assets;
       }
       return this.assets;
+    }
+
+    prepareRuntime() {
+      if (!navigator.mediaDevices?.getUserMedia) return Promise.resolve(false);
+      return this.loadRuntime().then(() => true, () => false);
     }
 
     warm() {
@@ -3157,9 +3217,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       return this.loadAssets().then(() => true, () => false);
     }
 
-    async createDetector(generation, forceCpu) {
+    async createDetector(generation, forceCpu, { HandLandmarker, fileset, modelAssetBuffer }) {
       if (generation !== this.generation) return null;
-      const { HandLandmarker, fileset, modelAssetBuffer } = await this.loadAssets();
       let error;
       for (const delegate of (forceCpu ? ['CPU'] : ['GPU', 'CPU'])) {
         if (generation !== this.generation) return null;
@@ -3179,22 +3238,44 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     }
 
     async loadDetector(generation, forceCpu = false) {
+      if (generation !== this.generation) return false;
+      if (this.detectorCreationExpired) {
+        this.trackingUnavailable('手势组件仍在加载。可以用鼠标和键盘，或刷新页面后重试。');
+        return false;
+      }
       this.notify('loading', '摄像头已开启，正在准备手势…');
       // MediaPipe's WASM loader uses shared globals during initialization.
-      const initialization = this.detectorWork.then(async () => {
-        await new Promise((resolve) => window.setTimeout(resolve, 0));
-        return this.createDetector(generation, forceCpu);
+      let assetsReady = false;
+      const initialization = this.loadAssets().then((assets) => {
+        assetsReady = true;
+        if (generation !== this.generation) return null;
+        const building = this.detectorWork.then(async () => {
+          await new Promise((resolve) => window.setTimeout(resolve, 0));
+          if (generation !== this.generation) return null;
+          this.detectorCreating = true;
+          try {
+            return await this.createDetector(generation, forceCpu, assets);
+          } finally {
+            this.detectorCreating = false;
+            this.detectorCreationExpired = false;
+          }
+        });
+        this.detectorWork = building.then(() => {}, () => {});
+        return building;
       });
-      this.detectorWork = initialization.then(() => {}, () => {});
       let timeout;
       const deadline = new Promise((resolve) => {
-        timeout = window.setTimeout(() => resolve(null), 25000);
+        timeout = window.setTimeout(() => resolve(null), detectorTimeout);
       });
       try {
         const result = await Promise.race([initialization, deadline]);
         if (generation !== this.generation) { closeDetector(result?.detector); return false; }
         if (!result) {
-          this.trackingUnavailable('手势识别加载超时。可以用鼠标和键盘，或重开摄像头再试。');
+          if (!assetsReady) this.assets = null;
+          this.detectorCreationExpired = this.detectorCreating;
+          this.trackingUnavailable(this.detectorCreationExpired
+            ? '手势组件加载超时。可以用鼠标和键盘，或刷新页面后重试。'
+            : '手势识别加载超时。可以用鼠标和键盘，或重开摄像头再试。');
           return false;
         }
         this.detector = result.detector;
@@ -3213,6 +3294,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     release() {
       this.generation += 1;
       this.pending = null;
+      this.cancelModelLoad();
       stopTracks(this.stream);
       this.stream = null;
       if (this.video.srcObject) this.video.srcObject = null;
@@ -3234,6 +3316,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 
     trackingUnavailable(message) {
       this.generation += 1;
+      this.cancelModelLoad();
       closeDetector(this.detector);
       this.detector = null;
       this.delegate = null;
@@ -3243,7 +3326,15 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 
     sample(timestamp) {
       if (!this.running || !this.detector || document.hidden || this.video.readyState < 2) return empty;
-      if (timestamp - this.lastFrame < 1000 / 24 || this.video.currentTime === this.lastVideoTime) return this.lastResult;
+      if (this.video.currentTime === this.lastVideoTime) {
+        if (timestamp - this.lastFrame > frozenFrameTimeout && this.lastResult.active) {
+          this.tracks = [];
+          this.primary = null;
+          this.lastResult = empty;
+        }
+        return this.lastResult;
+      }
+      if (timestamp - this.lastFrame < 1000 / 24) return this.lastResult;
       this.lastFrame = timestamp;
       this.lastVideoTime = this.video.currentTime;
       try {
@@ -3431,26 +3522,43 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   let launch = null;
   let launchId = 0;
   let lastFrame = 0;
+  let frameRequest = null;
+  let lastPaint = 0;
+  let nextPaint = 0;
+  let paintCost = 0;
+  let slowerPaint = false;
   let lastUI = 0;
   let noticeTimer = 0;
-  let stageVisible = true;
-  let warmRequested = false;
+  let stageVisible = !('IntersectionObserver' in window);
+  let heroVisible = Boolean(hero);
+  let runtimeRequested = false;
   const hands = new window.SoundHands(camera, { onStatus: updateCamera });
 
   if ('IntersectionObserver' in window) {
-    new IntersectionObserver(([entry]) => {
-      stageVisible = entry.isIntersecting;
-      if (stageVisible && !warmRequested && !navigator.connection?.saveData) {
-        if (window.requestIdleCallback) window.requestIdleCallback(warmCamera, { timeout: 1000 });
-        else setTimeout(warmCamera, 150);
+    const viewObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === stage) {
+          if (stageVisible && !entry.isIntersecting) pauseStageInput();
+          stageVisible = entry.isIntersecting;
+        } else if (entry.target === hero) {
+          heroVisible = entry.isIntersecting;
+        }
       }
-    }).observe(stage);
+      if (stageVisible && !runtimeRequested && !navigator.connection?.saveData) {
+        prepareCamera();
+      }
+      requestFrame();
+    });
+    viewObserver.observe(stage);
+    if (hero) viewObserver.observe(hero);
   }
 
-  function warmCamera() {
-    if (warmRequested || !window.isSecureContext) return;
-    warmRequested = true;
-    void hands.warm().then((loaded) => { warmRequested = loaded; });
+  function prepareCamera() {
+    if (runtimeRequested || !window.isSecureContext) return;
+    runtimeRequested = true;
+    const prepare = () => { void hands.prepareRuntime().then((loaded) => { runtimeRequested = loaded; }); };
+    if (window.requestIdleCallback) window.requestIdleCallback(prepare, { timeout: 1000 });
+    else setTimeout(prepare, 150);
   }
 
   function notice(message = '', { error = false, sticky = false } = {}) {
@@ -3597,6 +3705,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       if (beatRevision === revision) {
         beatPending = false;
         updateControls();
+        requestFrame();
       }
     }
   }
@@ -3800,11 +3909,51 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     return { instrumentMode: 'glide', volume, frequency, speed, volumeHand: left, frequencyHand: right };
   }
 
+  function cancelStagePointer() {
+    pointer.down = false;
+    pointer.active = false;
+    pointer.treeTap = null;
+    charge = 0;
+    chargeStart = null;
+    chargeLastFist = -Infinity;
+    if (mode === 'instrument' && instrumentMode === 'glide') {
+      audio.voice({ midi: 60, volume: 0, active: false });
+    }
+  }
+
+  function pauseStageInput() {
+    cancelStagePointer();
+    fingerInputRevision++;
+    motion.tracked = false;
+    motion.speed = 0;
+    lastPaint = nextPaint = 0;
+  }
+
+  function stopFrames() {
+    if (frameRequest !== null) cancelAnimationFrame(frameRequest);
+    frameRequest = null;
+    lastFrame = 0;
+  }
+
+  function requestFrame() {
+    const needed = !document.hidden && (stageVisible || (heroVisible && beat && beatMode === 'music'));
+    if (!needed) {
+      stopFrames();
+      return;
+    }
+    if (frameRequest === null) frameRequest = requestAnimationFrame(drawFrame);
+  }
+
   function drawFrame(now) {
-    requestAnimationFrame(drawFrame);
+    frameRequest = null;
+    if (document.hidden) return;
+    requestFrame();
     const dt = Math.min(0.05, (now - (lastFrame || now - 16)) / 1000);
     lastFrame = now;
-    if (!stageVisible && !hands.running && !camera.srcObject && !beat && !recording && !audio.isMicrophoneActive()) return;
+    if (!stageVisible) {
+      if (heroVisible && beat && beatMode === 'music') updateHolidayPulse(audio.analyze(), now, dt);
+      return;
+    }
     const cameraHand = hands.sample(now);
     let control = cameraHand.active ? cameraHand : pointer;
     if (cameraHand.active && cameraHand.fresh) {
@@ -3868,10 +4017,19 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     }
 
     const metrics = audio.analyze();
-    updateHolidayPulse(metrics, now, dt);
-    if (stageVisible) renderer.draw({ mode, time: now / 1000, dt, audio: metrics, gesture: control, charge, burst, scattered, hands: cameraHand.hands,
-      camera: camera.srcObject ? camera : null, intensity: 0.87, reduceMotion: reduced.matches, frostClear, instrumentMetrics,
-      memory, memoryCursor, snowEnabled, frostEnabled, mirrorCamera, snowReset });
+    if (now + 0.75 >= nextPaint) {
+      const started = performance.now();
+      const paintDt = lastPaint ? Math.min(0.08, (now - lastPaint) / 1000) : dt;
+      renderer.draw({ mode, time: now / 1000, dt: paintDt, audio: metrics, gesture: control, charge, burst, scattered, hands: cameraHand.hands,
+        camera: camera.srcObject ? camera : null, intensity: 0.87, reduceMotion: reduced.matches, frostClear, instrumentMetrics,
+        memory, memoryCursor, snowEnabled, frostEnabled, mirrorCamera, snowReset });
+      paintCost += (performance.now() - started - paintCost) * 0.16;
+      slowerPaint = paintCost > (slowerPaint ? 7 : 12);
+      const interval = slowerPaint ? 1000 / 30 : 1000 / 60;
+      nextPaint = lastPaint ? Math.max(now, nextPaint + interval) : now + interval;
+      lastPaint = now;
+    }
+    if (heroVisible) updateHolidayPulse(metrics, now, dt);
     burst = Math.max(0, burst - dt * 2.9);
     if (burst === 0) launch = null;
     if (now - lastUI > 54) {
@@ -3943,8 +4101,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       if (switchMode(next.dataset.mode)) next.focus();
     });
   }
-  cameraButton.addEventListener('pointerenter', warmCamera, { once: true });
-  cameraButton.addEventListener('focus', warmCamera, { once: true });
+  cameraButton.addEventListener('pointerenter', prepareCamera, { once: true });
+  cameraButton.addEventListener('focus', prepareCamera, { once: true });
   for (const button of shapeButtons) {
     button.addEventListener('click', () => {
       renderer.setTreeShape(button.dataset.treeShape);
@@ -3985,13 +4143,23 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     fullscreenButton.setAttribute('aria-label', label);
     fullscreenButton.title = label;
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) queueMicrotask(updateControls); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      pauseStageInput();
+      queueMicrotask(updateControls);
+    }
+    requestFrame();
+  });
+  window.addEventListener('blur', cancelStagePointer);
   window.addEventListener('pagehide', () => {
+    pauseStageInput();
+    stopFrames();
     beatRevision++;
     beat = beatRequested = beatPending = false;
     void audio.setLoop(false);
     updateControls();
   });
+  window.addEventListener('pageshow', requestFrame);
   pads.forEach((pad, index) => pad.addEventListener('click', () => triggerPad(index)));
   fingerKeys.forEach((key, index) => key.addEventListener('click', () => { void triggerFingerKey(index); }));
   instrumentButtons.forEach((button) => button.addEventListener('click', () => switchInstrumentStyle(button.dataset.instrumentStyle)));
@@ -4042,7 +4210,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     pointer.down = false;
     if (event.pointerType === 'touch') pointer.active = false;
   });
-  surface.addEventListener('pointercancel', () => { pointer.down = false; pointer.active = false; pointer.treeTap = null; charge = 0; });
+  surface.addEventListener('pointercancel', cancelStagePointer);
+  surface.addEventListener('lostpointercapture', () => { if (pointer.down) cancelStagePointer(); });
   surface.addEventListener('keydown', (event) => {
     if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat) return;
     event.preventDefault();
@@ -4058,7 +4227,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     if (mode === 'video') { charge = Math.max(charge, 0.085); fire(pointer); }
     pointer.down = false;
   });
-  surface.addEventListener('blur', () => { if (pointer.down) { pointer.down = false; charge = 0; } });
+  surface.addEventListener('blur', () => { if (pointer.down) cancelStagePointer(); });
   document.addEventListener('keydown', (event) => {
     if (mode === 'music' && memory !== null && event.target.closest?.('#studio')) {
       if (event.key === 'Escape') { setMemory(null); return; }
@@ -4082,7 +4251,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     if (pad >= 0) triggerPad(pad);
   });
   updateControls();
-  requestAnimationFrame(drawFrame);
+  requestFrame();
 })();
 </script>
   <script>(() => {

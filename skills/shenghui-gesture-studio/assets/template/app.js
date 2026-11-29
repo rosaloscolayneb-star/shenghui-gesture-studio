@@ -84,26 +84,43 @@
   let launch = null;
   let launchId = 0;
   let lastFrame = 0;
+  let frameRequest = null;
+  let lastPaint = 0;
+  let nextPaint = 0;
+  let paintCost = 0;
+  let slowerPaint = false;
   let lastUI = 0;
   let noticeTimer = 0;
-  let stageVisible = true;
-  let warmRequested = false;
+  let stageVisible = !('IntersectionObserver' in window);
+  let heroVisible = Boolean(hero);
+  let runtimeRequested = false;
   const hands = new window.SoundHands(camera, { onStatus: updateCamera });
 
   if ('IntersectionObserver' in window) {
-    new IntersectionObserver(([entry]) => {
-      stageVisible = entry.isIntersecting;
-      if (stageVisible && !warmRequested && !navigator.connection?.saveData) {
-        if (window.requestIdleCallback) window.requestIdleCallback(warmCamera, { timeout: 1000 });
-        else setTimeout(warmCamera, 150);
+    const viewObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === stage) {
+          if (stageVisible && !entry.isIntersecting) pauseStageInput();
+          stageVisible = entry.isIntersecting;
+        } else if (entry.target === hero) {
+          heroVisible = entry.isIntersecting;
+        }
       }
-    }).observe(stage);
+      if (stageVisible && !runtimeRequested && !navigator.connection?.saveData) {
+        prepareCamera();
+      }
+      requestFrame();
+    });
+    viewObserver.observe(stage);
+    if (hero) viewObserver.observe(hero);
   }
 
-  function warmCamera() {
-    if (warmRequested || !window.isSecureContext) return;
-    warmRequested = true;
-    void hands.warm().then((loaded) => { warmRequested = loaded; });
+  function prepareCamera() {
+    if (runtimeRequested || !window.isSecureContext) return;
+    runtimeRequested = true;
+    const prepare = () => { void hands.prepareRuntime().then((loaded) => { runtimeRequested = loaded; }); };
+    if (window.requestIdleCallback) window.requestIdleCallback(prepare, { timeout: 1000 });
+    else setTimeout(prepare, 150);
   }
 
   function notice(message = '', { error = false, sticky = false } = {}) {
@@ -250,6 +267,7 @@
       if (beatRevision === revision) {
         beatPending = false;
         updateControls();
+        requestFrame();
       }
     }
   }
@@ -453,11 +471,51 @@
     return { instrumentMode: 'glide', volume, frequency, speed, volumeHand: left, frequencyHand: right };
   }
 
+  function cancelStagePointer() {
+    pointer.down = false;
+    pointer.active = false;
+    pointer.treeTap = null;
+    charge = 0;
+    chargeStart = null;
+    chargeLastFist = -Infinity;
+    if (mode === 'instrument' && instrumentMode === 'glide') {
+      audio.voice({ midi: 60, volume: 0, active: false });
+    }
+  }
+
+  function pauseStageInput() {
+    cancelStagePointer();
+    fingerInputRevision++;
+    motion.tracked = false;
+    motion.speed = 0;
+    lastPaint = nextPaint = 0;
+  }
+
+  function stopFrames() {
+    if (frameRequest !== null) cancelAnimationFrame(frameRequest);
+    frameRequest = null;
+    lastFrame = 0;
+  }
+
+  function requestFrame() {
+    const needed = !document.hidden && (stageVisible || (heroVisible && beat && beatMode === 'music'));
+    if (!needed) {
+      stopFrames();
+      return;
+    }
+    if (frameRequest === null) frameRequest = requestAnimationFrame(drawFrame);
+  }
+
   function drawFrame(now) {
-    requestAnimationFrame(drawFrame);
+    frameRequest = null;
+    if (document.hidden) return;
+    requestFrame();
     const dt = Math.min(0.05, (now - (lastFrame || now - 16)) / 1000);
     lastFrame = now;
-    if (!stageVisible && !hands.running && !camera.srcObject && !beat && !recording && !audio.isMicrophoneActive()) return;
+    if (!stageVisible) {
+      if (heroVisible && beat && beatMode === 'music') updateHolidayPulse(audio.analyze(), now, dt);
+      return;
+    }
     const cameraHand = hands.sample(now);
     let control = cameraHand.active ? cameraHand : pointer;
     if (cameraHand.active && cameraHand.fresh) {
@@ -521,10 +579,19 @@
     }
 
     const metrics = audio.analyze();
-    updateHolidayPulse(metrics, now, dt);
-    if (stageVisible) renderer.draw({ mode, time: now / 1000, dt, audio: metrics, gesture: control, charge, burst, scattered, hands: cameraHand.hands,
-      camera: camera.srcObject ? camera : null, intensity: 0.87, reduceMotion: reduced.matches, frostClear, instrumentMetrics,
-      memory, memoryCursor, snowEnabled, frostEnabled, mirrorCamera, snowReset });
+    if (now + 0.75 >= nextPaint) {
+      const started = performance.now();
+      const paintDt = lastPaint ? Math.min(0.08, (now - lastPaint) / 1000) : dt;
+      renderer.draw({ mode, time: now / 1000, dt: paintDt, audio: metrics, gesture: control, charge, burst, scattered, hands: cameraHand.hands,
+        camera: camera.srcObject ? camera : null, intensity: 0.87, reduceMotion: reduced.matches, frostClear, instrumentMetrics,
+        memory, memoryCursor, snowEnabled, frostEnabled, mirrorCamera, snowReset });
+      paintCost += (performance.now() - started - paintCost) * 0.16;
+      slowerPaint = paintCost > (slowerPaint ? 7 : 12);
+      const interval = slowerPaint ? 1000 / 30 : 1000 / 60;
+      nextPaint = lastPaint ? Math.max(now, nextPaint + interval) : now + interval;
+      lastPaint = now;
+    }
+    if (heroVisible) updateHolidayPulse(metrics, now, dt);
     burst = Math.max(0, burst - dt * 2.9);
     if (burst === 0) launch = null;
     if (now - lastUI > 54) {
@@ -596,8 +663,8 @@
       if (switchMode(next.dataset.mode)) next.focus();
     });
   }
-  cameraButton.addEventListener('pointerenter', warmCamera, { once: true });
-  cameraButton.addEventListener('focus', warmCamera, { once: true });
+  cameraButton.addEventListener('pointerenter', prepareCamera, { once: true });
+  cameraButton.addEventListener('focus', prepareCamera, { once: true });
   for (const button of shapeButtons) {
     button.addEventListener('click', () => {
       renderer.setTreeShape(button.dataset.treeShape);
@@ -638,13 +705,23 @@
     fullscreenButton.setAttribute('aria-label', label);
     fullscreenButton.title = label;
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) queueMicrotask(updateControls); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      pauseStageInput();
+      queueMicrotask(updateControls);
+    }
+    requestFrame();
+  });
+  window.addEventListener('blur', cancelStagePointer);
   window.addEventListener('pagehide', () => {
+    pauseStageInput();
+    stopFrames();
     beatRevision++;
     beat = beatRequested = beatPending = false;
     void audio.setLoop(false);
     updateControls();
   });
+  window.addEventListener('pageshow', requestFrame);
   pads.forEach((pad, index) => pad.addEventListener('click', () => triggerPad(index)));
   fingerKeys.forEach((key, index) => key.addEventListener('click', () => { void triggerFingerKey(index); }));
   instrumentButtons.forEach((button) => button.addEventListener('click', () => switchInstrumentStyle(button.dataset.instrumentStyle)));
@@ -695,7 +772,8 @@
     pointer.down = false;
     if (event.pointerType === 'touch') pointer.active = false;
   });
-  surface.addEventListener('pointercancel', () => { pointer.down = false; pointer.active = false; pointer.treeTap = null; charge = 0; });
+  surface.addEventListener('pointercancel', cancelStagePointer);
+  surface.addEventListener('lostpointercapture', () => { if (pointer.down) cancelStagePointer(); });
   surface.addEventListener('keydown', (event) => {
     if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat) return;
     event.preventDefault();
@@ -711,7 +789,7 @@
     if (mode === 'video') { charge = Math.max(charge, 0.085); fire(pointer); }
     pointer.down = false;
   });
-  surface.addEventListener('blur', () => { if (pointer.down) { pointer.down = false; charge = 0; } });
+  surface.addEventListener('blur', () => { if (pointer.down) cancelStagePointer(); });
   document.addEventListener('keydown', (event) => {
     if (mode === 'music' && memory !== null && event.target.closest?.('#studio')) {
       if (event.key === 'Escape') { setMemory(null); return; }
@@ -735,5 +813,5 @@
     if (pad >= 0) triggerPad(pad);
   });
   updateControls();
-  requestAnimationFrame(drawFrame);
+  requestFrame();
 })();

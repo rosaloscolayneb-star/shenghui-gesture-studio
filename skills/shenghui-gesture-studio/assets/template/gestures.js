@@ -8,6 +8,9 @@
   const modelUrl = standalone
     ? 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
     : `${visionUrl}/hand_landmarker.task`;
+  const detectorTimeout = 25000;
+  const runtimeTimeout = 15000;
+  const frozenFrameTimeout = 350;
   const empty = Object.freeze({
     active: false, x: 0.5, y: 0.5, indexX: 0.5, indexY: 0.5,
     pinchX: 0.5, pinchY: 0.5, pinch: 1, pinched: false,
@@ -120,8 +123,14 @@
       this.stream = null;
       this.detector = null;
       this.delegate = null;
+      this.runtime = null;
+      this.runtimeRetry = 0;
       this.assets = null;
+      this.modelRequest = null;
+      this.wasmPreloaded = false;
       this.detectorWork = Promise.resolve();
+      this.detectorCreating = false;
+      this.detectorCreationExpired = false;
       this.pending = null;
       this.generation = 0;
       this.trackSerial = 0;
@@ -195,24 +204,75 @@
       return this.loadDetector(generation);
     }
 
-    loadAssets() {
-      if (!this.assets) {
-        const runtime = import(`${visionUrl}/vision_bundle.mjs`).then(async ({ FilesetResolver, HandLandmarker }) => {
+    loadRuntime() {
+      if (!this.runtime) {
+        const runtimeUrl = new URL(`${visionUrl}/vision_bundle.mjs`);
+        // A failed module import can be cached for the lifetime of the page.
+        if (this.runtimeRetry) runtimeUrl.searchParams.set('retry', this.runtimeRetry);
+        const loading = import(runtimeUrl.href).then(async ({ FilesetResolver, HandLandmarker }) => {
           const fileset = await FilesetResolver.forVisionTasks(`${visionUrl}/wasm`);
-          preload(fileset.wasmLoaderPath, 'script');
-          preload(fileset.wasmBinaryPath, 'fetch');
           return { HandLandmarker, fileset };
         });
-        const model = fetch(modelUrl).then(async (response) => {
-          if (!response.ok) throw new Error(`Hand model request failed (${response.status})`);
-          return new Uint8Array(await response.arrayBuffer());
+        let timer;
+        const deadline = new Promise((_, reject) => {
+          timer = window.setTimeout(() => reject(new Error('Hand runtime request timed out')), runtimeTimeout);
         });
-        this.assets = Promise.all([runtime, model]).then(([runtime, modelAssetBuffer]) => ({ ...runtime, modelAssetBuffer })).catch((error) => {
-          this.assets = null;
+        this.runtime = Promise.race([loading, deadline]).catch((error) => {
+          this.runtime = null;
+          this.runtimeRetry++;
+          throw error;
+        }).finally(() => window.clearTimeout(timer));
+      }
+      return this.runtime;
+    }
+
+    async loadModel() {
+      const controller = new AbortController();
+      this.modelRequest = controller;
+      const timer = window.setTimeout(() => controller.abort(), detectorTimeout);
+      try {
+        const response = await fetch(modelUrl, { signal: controller.signal });
+        if (!response.ok) throw new Error(`Hand model request failed (${response.status})`);
+        return new Uint8Array(await response.arrayBuffer());
+      } finally {
+        window.clearTimeout(timer);
+        if (this.modelRequest === controller) this.modelRequest = null;
+      }
+    }
+
+    cancelModelLoad() {
+      const request = this.modelRequest;
+      if (!request) return;
+      this.modelRequest = null;
+      this.assets = null;
+      request.abort();
+    }
+
+    loadAssets() {
+      if (!this.assets) {
+        const runtime = this.loadRuntime().then((runtime) => {
+          if (this.assets === assets && !this.wasmPreloaded) {
+            preload(runtime.fileset.wasmLoaderPath, 'script');
+            preload(runtime.fileset.wasmBinaryPath, 'fetch');
+            this.wasmPreloaded = true;
+          }
+          return runtime;
+        });
+        const assets = Promise.all([runtime, this.loadModel()]).then(([runtime, modelAssetBuffer]) => ({ ...runtime, modelAssetBuffer })).catch((error) => {
+          if (this.assets === assets) {
+            this.assets = null;
+            this.cancelModelLoad();
+          }
           throw error;
         });
+        this.assets = assets;
       }
       return this.assets;
+    }
+
+    prepareRuntime() {
+      if (!navigator.mediaDevices?.getUserMedia) return Promise.resolve(false);
+      return this.loadRuntime().then(() => true, () => false);
     }
 
     warm() {
@@ -220,9 +280,8 @@
       return this.loadAssets().then(() => true, () => false);
     }
 
-    async createDetector(generation, forceCpu) {
+    async createDetector(generation, forceCpu, { HandLandmarker, fileset, modelAssetBuffer }) {
       if (generation !== this.generation) return null;
-      const { HandLandmarker, fileset, modelAssetBuffer } = await this.loadAssets();
       let error;
       for (const delegate of (forceCpu ? ['CPU'] : ['GPU', 'CPU'])) {
         if (generation !== this.generation) return null;
@@ -242,22 +301,44 @@
     }
 
     async loadDetector(generation, forceCpu = false) {
+      if (generation !== this.generation) return false;
+      if (this.detectorCreationExpired) {
+        this.trackingUnavailable('手势组件仍在加载。可以用鼠标和键盘，或刷新页面后重试。');
+        return false;
+      }
       this.notify('loading', '摄像头已开启，正在准备手势…');
       // MediaPipe's WASM loader uses shared globals during initialization.
-      const initialization = this.detectorWork.then(async () => {
-        await new Promise((resolve) => window.setTimeout(resolve, 0));
-        return this.createDetector(generation, forceCpu);
+      let assetsReady = false;
+      const initialization = this.loadAssets().then((assets) => {
+        assetsReady = true;
+        if (generation !== this.generation) return null;
+        const building = this.detectorWork.then(async () => {
+          await new Promise((resolve) => window.setTimeout(resolve, 0));
+          if (generation !== this.generation) return null;
+          this.detectorCreating = true;
+          try {
+            return await this.createDetector(generation, forceCpu, assets);
+          } finally {
+            this.detectorCreating = false;
+            this.detectorCreationExpired = false;
+          }
+        });
+        this.detectorWork = building.then(() => {}, () => {});
+        return building;
       });
-      this.detectorWork = initialization.then(() => {}, () => {});
       let timeout;
       const deadline = new Promise((resolve) => {
-        timeout = window.setTimeout(() => resolve(null), 25000);
+        timeout = window.setTimeout(() => resolve(null), detectorTimeout);
       });
       try {
         const result = await Promise.race([initialization, deadline]);
         if (generation !== this.generation) { closeDetector(result?.detector); return false; }
         if (!result) {
-          this.trackingUnavailable('手势识别加载超时。可以用鼠标和键盘，或重开摄像头再试。');
+          if (!assetsReady) this.assets = null;
+          this.detectorCreationExpired = this.detectorCreating;
+          this.trackingUnavailable(this.detectorCreationExpired
+            ? '手势组件加载超时。可以用鼠标和键盘，或刷新页面后重试。'
+            : '手势识别加载超时。可以用鼠标和键盘，或重开摄像头再试。');
           return false;
         }
         this.detector = result.detector;
@@ -276,6 +357,7 @@
     release() {
       this.generation += 1;
       this.pending = null;
+      this.cancelModelLoad();
       stopTracks(this.stream);
       this.stream = null;
       if (this.video.srcObject) this.video.srcObject = null;
@@ -297,6 +379,7 @@
 
     trackingUnavailable(message) {
       this.generation += 1;
+      this.cancelModelLoad();
       closeDetector(this.detector);
       this.detector = null;
       this.delegate = null;
@@ -306,7 +389,15 @@
 
     sample(timestamp) {
       if (!this.running || !this.detector || document.hidden || this.video.readyState < 2) return empty;
-      if (timestamp - this.lastFrame < 1000 / 24 || this.video.currentTime === this.lastVideoTime) return this.lastResult;
+      if (this.video.currentTime === this.lastVideoTime) {
+        if (timestamp - this.lastFrame > frozenFrameTimeout && this.lastResult.active) {
+          this.tracks = [];
+          this.primary = null;
+          this.lastResult = empty;
+        }
+        return this.lastResult;
+      }
+      if (timestamp - this.lastFrame < 1000 / 24) return this.lastResult;
       this.lastFrame = timestamp;
       this.lastVideoTime = this.video.currentTime;
       try {
