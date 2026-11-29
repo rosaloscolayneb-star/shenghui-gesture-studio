@@ -39,7 +39,7 @@
   const bellGameButton = byId('snow-bell-game');
   const bellScore = byId('snow-bell-score');
   const bellTargets = [
-    { x: 0.39, y: 0.48, label: '左侧', first: true },
+    { x: 0.50, y: 0.52, label: '中间', first: true },
     { x: 0.72, y: 0.46, label: '右侧' },
     { x: 0.52, y: 0.27, label: '上方' },
   ];
@@ -514,7 +514,7 @@
     bellGameButton.setAttribute('aria-pressed', String(enabled));
     bellGameButton.textContent = enabled ? '退出投铃' : '雪球投铃';
     bellScore.hidden = !enabled;
-    bellScore.textContent = enabled ? '0 / 3 · 瞄准左侧铃铛' : '';
+    bellScore.textContent = enabled ? '0 / 3 · 瞄准中间的铃铛' : '';
     resetButton.querySelector('span').textContent = enabled ? '重新投铃' : '重来';
     if (mode !== 'video') return;
     surface.setAttribute('aria-label', enabled ? '方向键移动准星，按住回车或空格蓄雪，松开投铃' : modes.video.surface);
@@ -524,7 +524,7 @@
     }
   }
 
-  function onBellImpact(hit) {
+  function onBellImpact(hit, direction) {
     if (!bellInFlight || bellHits === null) return;
     bellInFlight = false;
     if (hit) {
@@ -535,7 +535,9 @@
       bellScore.textContent = '三只铃铛都响了';
       resetButton.querySelector('span').textContent = '再玩一轮';
     } else {
-      bellScore.textContent = (hit ? '命中' : '投偏了') + ' · ' + bellHits + ' / 3 · 瞄准' + bellTargets[bellHits].label + '铃铛';
+      const progress = `${bellHits} / 3`;
+      bellScore.textContent = hit ? `命中 · ${progress} · 瞄准${bellTargets[bellHits].label}铃铛`
+        : `投偏了 · ${progress} · 往${direction}移再投`;
     }
   }
 
@@ -777,6 +779,9 @@
         || instrumentMetrics.fingers.some((item) => item.finger === finger && item.active)));
     }
     if (now - lastUI > 54) {
+      if (mode === 'video' && bellTargets[bellHits] && !bellInFlight && snowGrip?.confirmed && renderer.bellAimReady) {
+        hint = '已瞄准，张掌发射';
+      }
       if (gestureStatus.textContent !== hint) gestureStatus.textContent = hint;
       if (cameraState === 'ready') {
         const count = cameraHand.hands.length;

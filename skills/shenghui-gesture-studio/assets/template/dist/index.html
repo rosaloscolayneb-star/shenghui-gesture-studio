@@ -2517,13 +2517,14 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 
       ctx.globalCompositeOperation = "source-over";
       const targetRadius = bellTarget?.first
-        ? clamp(Math.min(width, height) * 0.088, 27, 58)
+        ? clamp(Math.min(width, height) * 0.11, 34, 70)
         : clamp(Math.min(width, height) * 0.052, 18, 39);
       let aimX = gesture.cameraSpace ? clamp(handX / width, 0.04, 0.96) : clamp(x);
-      let aimY = gesture.cameraSpace ? clamp(handY / height - 0.13, 0.08, 0.87) : clamp(y);
+      let aimY = gesture.cameraSpace ? clamp(handY / height, 0.04, 0.96) : clamp(y);
       const directAim = bellTarget && !gesture.cameraSpace;
       const launchX = directAim ? (0.5 + (aimX - 0.5) / 1.35) * width : handX;
-      const launchY = directAim ? clamp(aimY + 0.18, 0.04, 0.96) * height : handY;
+      const launchY = bellTarget ? clamp(aimY + (directAim ? 0.18 : 0.08), 0.04, 0.96) * height : handY;
+      this.bellAimReady = false;
       if (bellTarget) {
         const hitRadius = targetRadius + this.snowballRadius(gesture.strength ?? heat) * 0.35;
         const targetX = bellTarget.x * width;
@@ -2544,7 +2545,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
             aligned = true;
           }
         } else this.bellAimLock = null;
-        this.drawBellTarget(targetX, targetY, hitRadius, t, aligned && gesture.active && !this.projectile);
+        const showAlignment = aligned && gesture.active && !gesture.id && !this.projectile;
+        this.bellAimReady = showAlignment && Boolean(gesture.cameraSpace) && heat > 0.025;
+        this.drawBellTarget(targetX, targetY, hitRadius, t, showAlignment, this.bellAimReady);
         if (gesture.active && !gesture.id && !this.projectile) {
           const ax = aimX * width, ay = aimY * height;
           ctx.save();
@@ -2588,7 +2591,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       }
     }
 
-    drawBellTarget(x, y, radius, t, aligned) {
+    drawBellTarget(x, y, radius, t, aligned, ready) {
       const { ctx } = this;
       ctx.save();
       ctx.translate(x, y);
@@ -2603,6 +2606,18 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       const iconRadius = Math.min(45, radius * 1.15);
       ctx.drawImage(this.bell, -iconRadius, -iconRadius, iconRadius * 2, iconRadius * 2);
       ctx.restore();
+      if (ready) {
+        ctx.save();
+        ctx.font = "600 15px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = "#13272eea";
+        ctx.fillStyle = "#bcffdb";
+        ctx.strokeText("已瞄准，张掌发射", x, y + radius + 18);
+        ctx.fillText("已瞄准，张掌发射", x, y + radius + 18);
+        ctx.restore();
+      }
     }
 
     drawBellImpact(dt, radius) {
@@ -2956,9 +2971,12 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       if (aim && now >= aim.duration) {
         this.projectile = null;
         if (bellTarget) {
-          const hit = Math.hypot(bellTarget.x * this.width - x, bellTarget.y * this.height - y) <= targetRadius + radius;
+          const dx = bellTarget.x * this.width - x;
+          const dy = bellTarget.y * this.height - y;
+          const hit = Math.hypot(dx, dy) <= targetRadius + radius;
+          const direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "右" : "左") : (dy > 0 ? "下" : "上");
           this.bellImpact = { x: x / this.width, y: y / this.height, age: 0, hit };
-          onBellImpact?.(hit);
+          onBellImpact?.(hit, direction);
         }
       }
     }
@@ -3855,7 +3873,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   const bellGameButton = byId('snow-bell-game');
   const bellScore = byId('snow-bell-score');
   const bellTargets = [
-    { x: 0.39, y: 0.48, label: '左侧', first: true },
+    { x: 0.50, y: 0.52, label: '中间', first: true },
     { x: 0.72, y: 0.46, label: '右侧' },
     { x: 0.52, y: 0.27, label: '上方' },
   ];
@@ -4330,7 +4348,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     bellGameButton.setAttribute('aria-pressed', String(enabled));
     bellGameButton.textContent = enabled ? '退出投铃' : '雪球投铃';
     bellScore.hidden = !enabled;
-    bellScore.textContent = enabled ? '0 / 3 · 瞄准左侧铃铛' : '';
+    bellScore.textContent = enabled ? '0 / 3 · 瞄准中间的铃铛' : '';
     resetButton.querySelector('span').textContent = enabled ? '重新投铃' : '重来';
     if (mode !== 'video') return;
     surface.setAttribute('aria-label', enabled ? '方向键移动准星，按住回车或空格蓄雪，松开投铃' : modes.video.surface);
@@ -4340,7 +4358,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     }
   }
 
-  function onBellImpact(hit) {
+  function onBellImpact(hit, direction) {
     if (!bellInFlight || bellHits === null) return;
     bellInFlight = false;
     if (hit) {
@@ -4351,7 +4369,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       bellScore.textContent = '三只铃铛都响了';
       resetButton.querySelector('span').textContent = '再玩一轮';
     } else {
-      bellScore.textContent = (hit ? '命中' : '投偏了') + ' · ' + bellHits + ' / 3 · 瞄准' + bellTargets[bellHits].label + '铃铛';
+      const progress = `${bellHits} / 3`;
+      bellScore.textContent = hit ? `命中 · ${progress} · 瞄准${bellTargets[bellHits].label}铃铛`
+        : `投偏了 · ${progress} · 往${direction}移再投`;
     }
   }
 
@@ -4593,6 +4613,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         || instrumentMetrics.fingers.some((item) => item.finger === finger && item.active)));
     }
     if (now - lastUI > 54) {
+      if (mode === 'video' && bellTargets[bellHits] && !bellInFlight && snowGrip?.confirmed && renderer.bellAimReady) {
+        hint = '已瞄准，张掌发射';
+      }
       if (gestureStatus.textContent !== hint) gestureStatus.textContent = hint;
       if (cameraState === 'ready') {
         const count = cameraHand.hands.length;

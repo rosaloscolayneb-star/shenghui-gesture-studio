@@ -1310,13 +1310,14 @@
 
       ctx.globalCompositeOperation = "source-over";
       const targetRadius = bellTarget?.first
-        ? clamp(Math.min(width, height) * 0.088, 27, 58)
+        ? clamp(Math.min(width, height) * 0.11, 34, 70)
         : clamp(Math.min(width, height) * 0.052, 18, 39);
       let aimX = gesture.cameraSpace ? clamp(handX / width, 0.04, 0.96) : clamp(x);
-      let aimY = gesture.cameraSpace ? clamp(handY / height - 0.13, 0.08, 0.87) : clamp(y);
+      let aimY = gesture.cameraSpace ? clamp(handY / height, 0.04, 0.96) : clamp(y);
       const directAim = bellTarget && !gesture.cameraSpace;
       const launchX = directAim ? (0.5 + (aimX - 0.5) / 1.35) * width : handX;
-      const launchY = directAim ? clamp(aimY + 0.18, 0.04, 0.96) * height : handY;
+      const launchY = bellTarget ? clamp(aimY + (directAim ? 0.18 : 0.08), 0.04, 0.96) * height : handY;
+      this.bellAimReady = false;
       if (bellTarget) {
         const hitRadius = targetRadius + this.snowballRadius(gesture.strength ?? heat) * 0.35;
         const targetX = bellTarget.x * width;
@@ -1337,7 +1338,9 @@
             aligned = true;
           }
         } else this.bellAimLock = null;
-        this.drawBellTarget(targetX, targetY, hitRadius, t, aligned && gesture.active && !this.projectile);
+        const showAlignment = aligned && gesture.active && !gesture.id && !this.projectile;
+        this.bellAimReady = showAlignment && Boolean(gesture.cameraSpace) && heat > 0.025;
+        this.drawBellTarget(targetX, targetY, hitRadius, t, showAlignment, this.bellAimReady);
         if (gesture.active && !gesture.id && !this.projectile) {
           const ax = aimX * width, ay = aimY * height;
           ctx.save();
@@ -1381,7 +1384,7 @@
       }
     }
 
-    drawBellTarget(x, y, radius, t, aligned) {
+    drawBellTarget(x, y, radius, t, aligned, ready) {
       const { ctx } = this;
       ctx.save();
       ctx.translate(x, y);
@@ -1396,6 +1399,18 @@
       const iconRadius = Math.min(45, radius * 1.15);
       ctx.drawImage(this.bell, -iconRadius, -iconRadius, iconRadius * 2, iconRadius * 2);
       ctx.restore();
+      if (ready) {
+        ctx.save();
+        ctx.font = "600 15px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = "#13272eea";
+        ctx.fillStyle = "#bcffdb";
+        ctx.strokeText("已瞄准，张掌发射", x, y + radius + 18);
+        ctx.fillText("已瞄准，张掌发射", x, y + radius + 18);
+        ctx.restore();
+      }
     }
 
     drawBellImpact(dt, radius) {
@@ -1749,9 +1764,12 @@
       if (aim && now >= aim.duration) {
         this.projectile = null;
         if (bellTarget) {
-          const hit = Math.hypot(bellTarget.x * this.width - x, bellTarget.y * this.height - y) <= targetRadius + radius;
+          const dx = bellTarget.x * this.width - x;
+          const dy = bellTarget.y * this.height - y;
+          const hit = Math.hypot(dx, dy) <= targetRadius + radius;
+          const direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "右" : "左") : (dy > 0 ? "下" : "上");
           this.bellImpact = { x: x / this.width, y: y / this.height, age: 0, hit };
-          onBellImpact?.(hit);
+          onBellImpact?.(hit, direction);
         }
       }
     }
