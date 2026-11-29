@@ -363,6 +363,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 .instructions { min-width: 0; }
 .mode-guide { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; color: var(--studio-muted); font-size: .8rem; line-height: 1.5; }
 .mode-guide span { white-space: nowrap; }
+.snow-bell-guide, .app[data-bell=on] .snow-free-guide { display: none; }
+.app[data-bell=on] .snow-bell-guide { display: inline; }
 .mode-guide b { color: #dddcd3; font-weight: 620; margin-right: 2px; }
 .studio-footer { padding: 12px 2px 0; color: var(--studio-muted); font-size: .78rem; }
 .postcard-tools, .postcard-navigation { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px; }

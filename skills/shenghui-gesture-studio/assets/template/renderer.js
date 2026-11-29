@@ -11,6 +11,7 @@
     [-0.43, 0.53, 0.47, 0.27, 0.74],
   ];
   const pointColors = ["#70d4b4", "#bef0d8", "#398b77", "#ffd28f", "#fff2d5", "#9ae3c7"];
+  const cloudColors = ["#92dfd7", "#d5ede9", "#829fc4", "#ffc186", "#fff0ce", "#91c9df", "#e5b2c0"];
   const ornamentColors = ["#5b9e86", "#b95f4c", "#c39066", "#d9af61", "#7ea2ad"];
   const musicShapes = [
     { name: "tree", glow: "green", colors: pointColors },
@@ -99,6 +100,12 @@
       if (!clustered || random() < point.nebulaDensity) break;
     }
     point.nebulaZ = random() * 1.66 - 0.83;
+    const lift = point.phase + point.nebulaY * 2.7;
+    const slide = point.phase + point.nebulaX * 3.1;
+    point.liftSin = Math.sin(lift);
+    point.liftCos = Math.cos(lift);
+    point.slideSin = Math.sin(slide);
+    point.slideCos = Math.cos(slide);
     point.driftReach = Math.hypot(point.nebulaX, point.nebulaY) / Math.SQRT2;
     const fromCore = Math.abs(point.height - 0.49) * 1.4;
     const outwardLayer = Math.floor(clamp(fromCore + point.driftReach * 0.23, 0, 0.999) * spreadLayers);
@@ -109,8 +116,8 @@
   function musicDriftPoint(point, flow, target) {
     const x = point.nebulaX;
     const y = point.nebulaY;
-    const lift = Math.sin(flow.turn * 0.68 + point.phase + y * 2.7);
-    const slide = Math.cos(flow.turn * 0.53 + point.phase + x * 3.1);
+    const lift = flow.liftSin * point.liftCos + flow.liftCos * point.liftSin;
+    const slide = flow.slideCos * point.slideCos - flow.slideSin * point.slideSin;
     target.x = (x + lift * 0.057 * (1 - Math.abs(x))) * flow.width;
     target.y = (y + slide * 0.052 * (1 - Math.abs(y))) * flow.height;
     target.z = point.nebulaZ + lift * 0.10;
@@ -118,7 +125,7 @@
 
   function nebulaMist(width, height, noise) {
     const image = document.createElement("canvas");
-    const scale = Math.min(1, 310 / Math.max(width, height));
+    const scale = Math.min(1, 268 / Math.max(width, height));
     const w = image.width = Math.max(1, Math.round(width * scale));
     const h = image.height = Math.max(1, Math.round(height * scale));
     const ctx = image.getContext("2d");
@@ -127,15 +134,22 @@
       const y = (row + 0.5) / h * 2 - 1;
       for (let col = 0; col < w; col += 1) {
         const x = (col + 0.5) / w * 2 - 1;
-        const grain = valueNoise(noise, x * 18 - 8, y * 18 + 8);
-        const hue = valueNoise(noise, x * 2.8 - 5, y * 2.8 + 5);
+        const bend = valueNoise(noise, x * 3.1 - 5, y * 3.1 + 5);
+        const fold = valueNoise(noise, x * 6.6 + bend * 2.4, y * 6.6 - bend * 2.8);
+        const grain = valueNoise(noise, x * 21 - 8 + fold * 2, y * 21 + 8 - fold * 2);
         const density = nebulaDensity(noise, x, y);
-        const edge = 1 - Math.max(Math.abs(x), Math.abs(y)) ** 8 * 0.75;
+        // Interrupted silver edges border darker pockets of gas. Both belong to
+        // the density field used to distribute stars, so light has a local source.
+        const filament = clamp(1 - Math.abs(fold * 0.65 + grain * 0.35 - 0.52) * 5.3);
+        const pocket = clamp((fold - 0.22) * 2.25);
+        const warm = clamp((x * 0.44 - y * 0.16 + bend + 0.13) * 1.9 - 0.59);
+        const edge = 1 - Math.max(Math.abs(x), Math.abs(y)) ** 6 * 0.87;
+        const light = Math.sqrt(density) * (0.28 + pocket * 0.46 + filament * filament * 0.73);
         const index = (row * w + col) * 4;
-        mist.data[index] = lerp(28, 66, hue);
-        mist.data[index + 1] = lerp(91, 56, hue);
-        mist.data[index + 2] = lerp(91, 122, hue);
-        mist.data[index + 3] = density * (28 + 131 * grain) * edge;
+        mist.data[index] = lerp(36, 177, warm) + filament * 22;
+        mist.data[index + 1] = lerp(130, 94, warm) + filament * 17;
+        mist.data[index + 2] = lerp(158, 123, warm) + grain * 15;
+        mist.data[index + 3] = Math.min(210, light * 168) * edge;
       }
     }
     ctx.putImageData(mist, 0, 0);
@@ -194,6 +208,38 @@
     shade.addColorStop(1, "rgba(2,7,14,.62)");
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, w, h);
+    return image;
+  }
+
+  function pineNeedles() {
+    const image = document.createElement("canvas");
+    image.width = 320;
+    image.height = 344;
+    const ctx = image.getContext("2d");
+    const random = getRandom(73152);
+    const shades = ["#427d70", "#77c1a1", "#b3dabe"];
+    // Tiny separate strokes leave air between boughs, even at phone sizes.
+    for (let tier = 0; tier < 8; tier++) {
+      const level = (tier + 1) / 8;
+      for (let branch = 0; branch < 26; branch++) {
+        const angle = (branch + random()) * TAU / 26;
+        const depth = Math.cos(angle);
+        const reach = Math.sin(angle) * 140 * level * (0.75 + random() * 0.23);
+        const rise = (14 + level * 9) * (0.7 + random() * 0.6);
+        ctx.strokeStyle = shades[depth < -0.25 ? 0 : depth < 0.6 ? 1 : 2];
+        ctx.globalAlpha = 0.26 + (depth + 1) * 0.15;
+        ctx.lineWidth = 0.6 + (depth + 1) * 0.20;
+        ctx.beginPath();
+        for (let needle = 0; needle < 13; needle++) {
+          const along = (needle + random()) / 13;
+          const x = 160 + reach * along + (random() - 0.5) * 4;
+          const y = 12 + level * 299 - rise + along * rise + depth * 13 * level * along + random() * 4;
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + (x - 160) * 0.026 + random() * 2 - 1, y - (1.2 + random() * 4) * (0.35 + along));
+        }
+        ctx.stroke();
+      }
+    }
     return image;
   }
 
@@ -551,16 +597,6 @@
     ctx.fill();
   }
 
-  function drawCurve(ctx, segments, getPoint) {
-    ctx.beginPath();
-    for (let step = 0; step <= segments; step += 1) {
-      const [x, y] = getPoint(step / segments, step);
-      if (step === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-
   class SoundStage {
     constructor(canvas) {
       this.canvas = canvas;
@@ -585,6 +621,19 @@
       for (const group of [this.tree, this.ornaments, this.field]) {
         for (const point of group) placeNebulaPoint(point, nebulaRandom, this.nebulaNoise);
       }
+      this.tree.forEach((p, index) => {
+        const level = p.height;
+        const tier = (level * 7.2 + 0.13 * Math.sin(p.angle * 3 + level * 9) + 1) % 1;
+        p.branchRadius = Math.pow(level, 1.09) * (0.75 + 0.33 * tier) * p.volume;
+        p.branchDrop = tier * tier * level * 0.019;
+        p.branchLight = index % 3 === 0 && p.volume > 0.80 && Math.cos(p.angle - level * 18 + p.sx * 0.4) > 0.945;
+        p.angleSin = Math.sin(p.angle);
+        p.angleCos = Math.cos(p.angle);
+        p.breezeSin = Math.sin(level * 8);
+        p.breezeCos = Math.cos(level * 8);
+        p.cloudColor = p.nebulaZ < -0.32 ? 2 : p.color === 3 || p.color === 4 ? p.color
+          : p.nebulaX > 0.22 && index % 7 < 3 ? 6 : index % 3 === 0 ? 5 : p.color % 2;
+      });
       this.orbs = ornamentColors.map(orbSprite);
       this.bell = bellSprite();
       this.treeBellImage = document.getElementById("tree-bell-art");
@@ -697,7 +746,7 @@
         this.wipes = [];
         this.projectile = null;
         this.bellImpact = null;
-        this.bellAimLock = null;
+        this.heldRoll = null;
         this.lastWipe = null;
         this.lastLaunchId = null;
       }
@@ -765,8 +814,8 @@
       }
       const target = Number(open);
       this.spreadAge += dt;
-      const duration = open ? 0.66 : 0.99;
-      const stagger = open ? 0.021 : 0.018;
+      const duration = open ? 0.74 : 1.04;
+      const stagger = open ? 0.028 : 0.021;
       if (reduced || this.spreadAge >= duration + stagger * (spreadLayers - 1)) {
         this.spreadAge = Infinity;
         this.spreadTravel.fill(target);
@@ -811,11 +860,17 @@
       const treble = clamp(audio.treble ?? 0);
       const spectrum = audio.bands || [];
       const rotation = 0.29 * t + this.yaw;
+      const cosRotation = Math.cos(rotation);
+      const sinRotation = Math.sin(rotation);
+      const breezeSin = Math.sin(t * 0.72);
+      const breezeCos = Math.cos(t * 0.72);
       const present = 0.58 + intensity * 0.5;
       const push = 1 + bass * 0.15 * present + beat * 0.22 + charge * 0.14;
+      const turn = reduced ? 0 : t * 0.62 + this.yaw * 0.20;
       const flow = {
         width: width * 0.5, height: height * 0.5,
-        turn: reduced ? 0 : t * 0.62 + this.yaw * 0.20,
+        turn, liftSin: Math.sin(turn * 0.68), liftCos: Math.cos(turn * 0.68),
+        slideSin: Math.sin(turn * 0.53), slideCos: Math.cos(turn * 0.53),
         light: Math.max(beat, burst * 0.64, gather),
       };
       const alt = [];
@@ -837,9 +892,15 @@
       ctx.drawImage(this.musicBackdrop, 0, 0, width, height);
       if (fade > 0.005) {
         this.nebulaMist ??= nebulaMist(width, height, this.nebulaNoise);
+        const plume = fade * fade * (3 - 2 * fade);
+        const cloudScale = 0.28 + plume * 0.77;
+        const cloudWidth = width * cloudScale;
+        const cloudHeight = height * cloudScale;
+        const cloudX = (width - cloudWidth) / 2 + Math.sin(turn * 0.47) * width * 0.009 * plume;
+        const cloudY = (height - cloudHeight) / 2 + Math.sin(turn * 0.37) * height * 0.008 * plume;
         ctx.globalCompositeOperation = "lighter";
-        ctx.globalAlpha = Math.min(1, fade ** 1.75 * (0.68 + beat * 0.19));
-        ctx.drawImage(this.nebulaMist, 0, 0, width, height);
+        ctx.globalAlpha = plume * (0.71 + energy * 0.13 + beat * 0.10);
+        ctx.drawImage(this.nebulaMist, cloudX, cloudY, cloudWidth, cloudHeight);
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = 1;
       }
@@ -854,13 +915,18 @@
       ctx.drawImage(this.sprites.gold, -pool / 2, -pool / 2, pool, pool);
       ctx.restore();
 
-      this.drawMusicOrbits(t, cx, top, h, radius, push, 1 - (1 - fade) * treeWeight, beat, spectrum, rotation);
-
       ctx.globalCompositeOperation = "lighter";
       const handX = gesture.active ? (clamp(gesture.x ?? 0.5) - 0.5) * radius * 0.22 : 0;
       const handY = gesture.active ? (clamp(gesture.y ?? 0.5) - 0.5) * h * 0.1 : 0;
       const coreX = cx + handX;
       const coreY = top + h * 0.49 + handY;
+      const pineVisibility = treeWeight * (1 - fade) ** 2;
+      if (pineVisibility > 0.015) {
+        this.needles ??= pineNeedles();
+        const canopyWidth = radius * push * 2.3;
+        ctx.globalAlpha = pineVisibility * (0.77 + energy * 0.19);
+        ctx.drawImage(this.needles, coreX - canopyWidth / 2, top + handY - h * 0.032, canopyWidth, h * 1.09);
+      }
       const launch = !reduced && this.spreadOpen && this.spreadAge < 0.62 ? 1 - this.spreadStartAmount : 0;
       const bloom = radius * (1.45 + beat * 0.75 + fade * 0.72);
       const flare = launch ? Math.sin(Math.PI * clamp(this.spreadAge / 0.30)) * launch * 0.24 : 0;
@@ -880,23 +946,25 @@
       for (let n = 0; n < this.tree.length; n += 1) {
         const p = this.tree[n];
         const v = p.height;
-        const angle = p.angle + rotation;
-        const ridge = 0.878 + 0.115 * Math.sin(v * 57) + 0.032 * Math.sin(v * 95 + p.phase);
         const freq = spectrum[p.band] || 0;
-        const spread = radius * Math.pow(v, 1.15) * ridge * p.volume * push * (1 + freq * present * 0.19);
-        const treeDepth = Math.cos(angle) * spread;
-        const breeze = Math.sin(v * 8 + t * 0.72) * v * h * 0.011;
+        const spread = radius * p.branchRadius * push * (1 + freq * present * 0.19);
+        const treeDepth = (p.angleCos * cosRotation - p.angleSin * sinRotation) * spread;
+        const lateral = (p.angleSin * cosRotation + p.angleCos * sinRotation) * spread;
+        const breeze = (p.breezeSin * breezeCos + p.breezeCos * breezeSin) * v * h * 0.011;
         if (alt.length) this.projectMusicShape(p, projection, shapePoint);
         const z = treeDepth * treeWeight + shapePoint.z;
-        let x = coreX + (Math.sin(angle) * spread + breeze) * treeWeight + shapePoint.x;
-        const treeHeight = ((1 - bass * 0.022 - beat * 0.033) * v - 0.49) * h + treeDepth * 0.175;
+        let x = coreX + (lateral + breeze) * treeWeight + shapePoint.x;
+        const treeHeight = ((1 - bass * 0.022 - beat * 0.033) * v + p.branchDrop - 0.49) * h + treeDepth * 0.175;
         let y = coreY + treeHeight * treeWeight + shapePoint.y;
         const travel = this.spreadTravel[p.spreadLayer];
+        const wave = travel * this.musicPulseStrength * clamp(1 - Math.abs(p.driftReach + p.sx * 0.09 - pulseDistance) * 4.8);
         if (travel > 0) {
           musicDriftPoint(p, flow, drift);
-          const driftBend = travel * (1 - travel) * 0.23;
-          x = lerp(x, cx + drift.x, travel) - drift.y * p.sx * driftBend;
-          y = lerp(y, height * 0.5 + drift.y, travel) + drift.x * p.sy * driftBend;
+          const keep = 1 - travel;
+          const driftBend = travel * keep * (0.15 + p.nebulaZ * 0.09);
+          const emerge = travel * (1 + p.nebulaZ * 0.085 * keep + wave * 0.047);
+          x = lerp(coreX, cx, travel) + (x - coreX) * keep * keep + drift.x * emerge - drift.y * p.sx * driftBend;
+          y = lerp(coreY, height * 0.5, travel) + (y - coreY) * keep * keep + drift.y * emerge + drift.x * p.sy * driftBend;
         }
         if (n % 12 === 0) {
           if (trails && Number.isFinite(p.prevX)) {
@@ -914,18 +982,21 @@
         }
         const flash = 0.71 + Math.sin(t * 1.65 + p.phase) * 0.26;
         const depth = lerp(z / depthScale, drift.z, travel);
-        const wave = travel * this.musicPulseStrength * clamp(1 - Math.abs(p.driftReach - pulseDistance) * 6);
         const dust = 1 + travel * (p.nebulaDensity - 0.23) * 0.65;
-        const alpha = clamp(p.alpha * flash * dust * (1.16 + energy * 0.40 + beat * (1 - travel) * 0.42 + wave * 1.7) * (0.80 + depth * 0.44));
-        const size = p.size * (1.08 + treeWeight * 0.11 + depth * 0.45 + beat * (1 - travel) * 0.36 + freq * 0.26 + wave * 0.49);
+        const alpha = clamp(p.alpha * flash * dust * (1.16 + energy * 0.40 + beat * (1 - travel) * 0.42 + wave * 1.7) * (0.84 + depth * (0.42 + travel * 0.20)));
+        const size = p.size * (1.08 + treeWeight * 0.11 + depth * (0.45 + travel * 0.24) + beat * (1 - travel) * 0.36 + freq * 0.26 + wave * 0.49);
+        const cloud = travel > 0.48 + p.sx * 0.15;
+        const fairyLight = p.branchLight && treeWeight > 0.45 && !cloud;
         ctx.globalAlpha = alpha;
-        ctx.fillStyle = style.colors[p.color];
+        ctx.fillStyle = cloud ? cloudColors[p.cloudColor] : fairyLight ? "#ffdfa8" : style.colors[p.color];
         ctx.fillRect(x, y, size, size);
 
-        if (n % 17 === 0) {
-          const glow = 6 + p.alpha * 10 + beat * (1 - travel) * 8 + travel * (3 + Math.max(0, depth) * 7) + wave * 12;
-          ctx.globalAlpha = alpha * 0.97;
-          ctx.drawImage(this.sprites[p.color === 3 || (treeWeight > 0.5 && n % 51 === 0) ? "gold" : style.glow], x - glow / 2, y - glow / 2, glow, glow);
+        if (fairyLight || n % 23 === 0) {
+          const glow = 6 + p.alpha * 9 + beat * (1 - travel) * 7 + travel * (2 + Math.max(0, depth) * 8) + wave * 9;
+          const color = fairyLight || (cloud ? p.cloudColor === 3 || (p.cloudColor === 6 && depth > 0.3) : p.color === 3) ? "gold"
+            : cloud && p.cloudColor !== 0 ? "blue" : style.glow;
+          ctx.globalAlpha = alpha * (fairyLight ? 0.98 : 0.83);
+          ctx.drawImage(this.sprites[color], x - glow / 2, y - glow / 2, glow, glow);
         }
       }
       if (trails) {
@@ -936,7 +1007,7 @@
       }
       this.spreadTrailsReady = true;
       ctx.globalAlpha = 1;
-      if (treeWeight > 0) this.drawMusicStar(cx + handX, top + handY - h * 0.027, height, t, beat, fade, treeWeight);
+      if (treeWeight > 0) this.drawMusicStar(cx + handX, top + handY - h * 0.027 + h * 0.24 * fade, height, t, beat, fade, treeWeight);
       ctx.globalCompositeOperation = "source-over";
       this.drawOrnaments({ cx: coreX, cy: coreY, h, radius, rotation, push, fade, beat, treble, treeWeight, projection, flow });
     }
@@ -1199,23 +1270,6 @@
       ctx.globalAlpha = 1;
     }
 
-    drawMusicOrbits(t, cx, top, h, radius, push, scatter, beat, spectrum, rotation) {
-      const { ctx } = this;
-      const wrap = 1 - scatter;
-      if (wrap < 0.025) return;
-      for (let trace = 0; trace < 2; trace += 1) {
-        ctx.strokeStyle = trace === 0 ? `rgba(165,220,209,${wrap * (0.085 + beat * 0.15)})`
-          : `rgba(251,204,142,${wrap * (0.092 + beat * 0.18)})`;
-        ctx.lineWidth = trace === 0 ? 0.85 : 0.68;
-        drawCurve(ctx, 134, (progress, index) => {
-          const v = 0.09 + 0.91 * progress;
-          const angle = rotation * 0.89 + progress * TAU * (trace === 0 ? 4.2 : 3.5) + trace * 1.9;
-          const bound = radius * Math.pow(v, 1.1) * push * (1.035 + beat * 0.15 + (spectrum[index % 32] || 0) * 0.14);
-          return [cx + Math.sin(angle) * bound, top + v * h + Math.cos(angle) * bound * 0.16 + Math.sin(t + v * 4) * 2];
-        });
-      }
-    }
-
     drawMusicStar(cx, y, height, t, beat, scatter, formOpacity) {
       const { ctx } = this;
       const opacity = formOpacity * (1 - scatter) ** 1.45 * (0.74 + beat * 0.23);
@@ -1331,56 +1385,11 @@
       if (snowEnabled) this.drawSnow(t, dt, beat, bass, intensity, gesture.active ? handX / width : 0.5);
 
       ctx.globalCompositeOperation = "source-over";
-      const targetRadius = bellTarget?.first
-        ? clamp(Math.min(width, height) * 0.11, 34, 70)
-        : clamp(Math.min(width, height) * 0.052, 18, 39);
-      let aimX = gesture.cameraSpace ? clamp(handX / width, 0.04, 0.96) : clamp(x);
-      let aimY = gesture.cameraSpace ? clamp(handY / height, 0.04, 0.96) : clamp(y);
-      const directAim = bellTarget && !gesture.cameraSpace;
-      const launchX = directAim ? (0.5 + (aimX - 0.5) / 1.35) * width : handX;
-      const launchY = bellTarget ? clamp(aimY + (directAim ? 0.18 : 0.08), 0.04, 0.96) * height : handY;
-      this.bellAimReady = false;
-      if (bellTarget) {
-        const hitRadius = targetRadius + this.snowballRadius(gesture.strength ?? heat) * 0.35;
-        const targetX = bellTarget.x * width;
-        const targetY = bellTarget.y * height;
-        const distance = Math.hypot(aimX * width - targetX, aimY * height - targetY);
-        let aligned = distance <= hitRadius;
-        if (gesture.cameraSpace && gesture.trackId != null && (heat > 0.025 || gesture.id)) {
-          const lock = this.bellAimLock;
-          const at = gesture.releasedAt ?? time;
-          if (aligned && !gesture.id) {
-            this.bellAimLock = { target: bellTarget, trackId: gesture.trackId, x: aimX, y: aimY, at: gesture.at / 1000 };
-          } else if (gesture.id && !aligned && lock?.target === bellTarget && lock.trackId === gesture.trackId
-            && at - lock.at <= 0.12 && distance - hitRadius <= 12
-            && Math.hypot(lock.x * width - targetX, lock.y * height - targetY) <= hitRadius) {
-            // Allow a brief release wobble without holding the live reticle in place.
-            aimX = lock.x;
-            aimY = lock.y;
-            aligned = true;
-          }
-        } else this.bellAimLock = null;
-        const showAlignment = aligned && gesture.active && !gesture.id && !this.projectile;
-        this.bellAimReady = showAlignment && Boolean(gesture.cameraSpace) && heat > 0.025;
-        this.drawBellTarget(targetX, targetY, hitRadius, t, showAlignment, this.bellAimReady);
-        if (gesture.active && !gesture.id && !this.projectile) {
-          const ax = aimX * width, ay = aimY * height;
-          ctx.save();
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = aligned ? "#a5ffcf" : "#ffedb6";
-          ctx.shadowColor = "#332216";
-          ctx.shadowBlur = 3;
-          ctx.beginPath();
-          ctx.arc(ax, ay, 8, 0, TAU);
-          ctx.moveTo(ax - 3, ay);
-          ctx.lineTo(ax + 3, ay);
-          ctx.moveTo(ax, ay - 3);
-          ctx.lineTo(ax, ay + 3);
-          ctx.stroke();
-          ctx.restore();
-        }
+      if (bellGame) {
+        this.drawBellLane({ t, time, dt, handX, gesture, charge: heat, mirrorCamera, target: bellTarget, onImpact: onBellImpact });
+        return;
       }
-      if (heat > 0.025) this.drawSnowball(launchX, launchY, heat, t);
+      if (heat > 0.025) this.drawSnowball(handX, handY, heat, t);
       if (gesture.id && gesture.id !== this.lastLaunchId) {
         this.lastLaunchId = gesture.id;
         const end = position({ ...gesture, x: x + (gesture.dx ?? 0), y: y + (gesture.dy ?? 0) });
@@ -1390,14 +1399,11 @@
           : Math.atan2(handY - height * 0.68, handX - width * 0.5);
         const strength = clamp(gesture.strength ?? 0.1);
         const speed = Math.max(310, Math.min(width, height) * (0.95 + strength * 0.92));
-        this.projectile = { x: launchX, y: launchY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, radius: this.snowballRadius(strength) };
-        if (bellTarget) this.projectile.aim = { x: aimX, y: aimY, startX: launchX / width, startY: launchY / height, duration: 0.36 };
+        this.projectile = { x: handX, y: handY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, radius: this.snowballRadius(strength) };
       }
-      if (this.projectile) this.drawProjectile(dt, bellTarget, targetRadius, onBellImpact);
-      if (this.bellImpact) this.drawBellImpact(dt, targetRadius);
+      if (this.projectile) this.drawProjectile(dt);
       ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = 1;
-      if (bellGame) return;
       if (frostClear) {
         const tip = position(frostClear);
         this.handMark(tip.x, tip.y, "#e8f7fa", 0.7, 8);
@@ -1406,49 +1412,116 @@
       }
     }
 
-    drawBellTarget(x, y, radius, t, aligned, ready) {
+    drawBellLane({ t, time, dt, handX, gesture, charge, mirrorCamera, target, onImpact }) {
+      const { ctx, width, height } = this;
+      const size = Math.min(width, height);
+      const radius = clamp(size * 0.066, 18, 45);
+      const floor = height * 0.70;
+      const y = floor - radius;
+      this.drawSnowTrack(floor, size);
+      const bellRadius = target?.first ? clamp(size * 0.105, 32, 60) : clamp(size * 0.078, 25, 49);
+      if (target) {
+        const targetX = width * target.x;
+        this.drawBellTarget(targetX, y, bellRadius, t);
+        const x = clamp(handX, radius, width - radius);
+        const held = charge > 0.025 && !gesture.id;
+        const heldRoll = this.heldRoll;
+        if (held) {
+          const angle = heldRoll && heldRoll.since === gesture.since ? heldRoll.angle + (x / width - heldRoll.u) * width / radius : 0;
+          this.heldRoll = { u: x / width, angle, since: gesture.since };
+        }
+        const recentDirection = gesture.id || time * 1000 - gesture.rollAt < 400 ? gesture.rollDirection || 0 : 0;
+        const inputDirection = recentDirection * (gesture.cameraSpace && !mirrorCamera ? -1 : 1);
+        const direction = inputDirection || (x > targetX ? -1 : 1);
+        if (gesture.id && gesture.id !== this.lastLaunchId) {
+          this.lastLaunchId = gesture.id;
+          const angle = heldRoll ? heldRoll.angle + (x / width - heldRoll.u) * width / radius : 0;
+          this.projectile = { u: x / width, angle, direction,
+            speed: 0.70 + clamp(gesture.strength ?? 0.1) * 0.46 };
+        }
+        if (this.projectile) {
+          const ball = this.projectile;
+          const from = ball.u * width;
+          const to = from + ball.direction * ball.speed * width * dt;
+          // Keep the collision at the visible edge even if a slow frame crosses the whole bell.
+          const reach = radius + bellRadius * 0.72;
+          const contacted = Math.min(from, to) <= targetX + reach && Math.max(from, to) >= targetX - reach;
+          const next = contacted ? clamp(from, targetX - reach, targetX + reach) : to;
+          ball.angle += (next - from) / radius;
+          ball.u = next / width;
+          this.drawRollingSnow(next, floor, radius, ball.angle);
+          if (contacted || next < -radius || next > width + radius) {
+            this.projectile = null;
+            this.bellImpact = { x: contacted ? target.x : clamp(ball.u), y: y / height, age: 0, hit: contacted };
+            onImpact?.(contacted, ball.direction > 0 ? "左" : "右");
+          }
+        } else {
+          const center = held || gesture.keyboardRoll ? x : width / 2;
+          this.drawRollingSnow(center, floor, radius, held ? this.heldRoll.angle : 0);
+          if (held) {
+            ctx.save();
+            ctx.translate(center + direction * (radius + 5), y);
+            ctx.scale(direction, 1);
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = "#f9dfaa";
+            ctx.lineCap = ctx.lineJoin = "round";
+            ctx.shadowColor = "#1b344c";
+            ctx.shadowBlur = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, -6); ctx.lineTo(7, 0); ctx.lineTo(0, 6);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+        if (!held) this.heldRoll = null;
+      }
+      if (this.bellImpact) this.drawBellImpact(dt, bellRadius);
+    }
+
+    drawSnowTrack(y, size) {
+      const { ctx, width } = this;
+      const depth = clamp(size * 0.032, 9, 18);
+      const ice = ctx.createLinearGradient(0, y - 2, 0, y + depth);
+      ice.addColorStop(0, "#f1f9fb");
+      ice.addColorStop(0.19, "#c6e2ed");
+      ice.addColorStop(0.48, "rgba(104,149,171,.70)");
+      ice.addColorStop(1, "rgba(69,112,143,0)");
+      ctx.save();
+      ctx.fillStyle = ice;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      for (let x = 0; x < width + 8; x += 8) {
+        ctx.lineTo(x, y + Math.sin(x * 0.044) * 0.9 + Math.cos(x * 0.13) * 0.55);
+      }
+      ctx.lineTo(width, y + depth); ctx.lineTo(0, y + depth);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    drawRollingSnow(x, floor, radius, angle) {
+      const { ctx } = this;
+      ctx.save();
+      ctx.fillStyle = "rgba(46,77,100,.29)";
+      ctx.beginPath();
+      ctx.ellipse(x, floor + 1, radius * 0.67, 2.5, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+      this.drawPackedSnow(x, floor - radius, radius, 1, angle);
+    }
+
+    drawBellTarget(x, y, radius, t) {
       const { ctx } = this;
       ctx.save();
       ctx.translate(x, y);
-      halo(ctx, 0, 0, radius * 1.4, aligned ? "rgba(175,250,224,.23)" : "rgba(223,235,244,.20)");
-      ctx.strokeStyle = "rgba(19,42,56,.38)";
-      ctx.lineWidth = 2.8;
-      ctx.beginPath();
-      ctx.arc(0, 0, radius, 0, TAU);
-      ctx.stroke();
-
-      ctx.strokeStyle = aligned ? "#b1f8db" : "rgba(237,244,248,.72)";
-      ctx.lineWidth = aligned ? 2 : 1.15;
-      ctx.stroke();
-      if (!aligned) {
-        ctx.beginPath();
-        for (let mark = 0; mark < 4; mark += 1) {
-          const angle = mark * Math.PI / 2;
-          ctx.moveTo(Math.cos(angle) * (radius - 3), Math.sin(angle) * (radius - 3));
-          ctx.lineTo(Math.cos(angle) * (radius + 2), Math.sin(angle) * (radius + 2));
-        }
-        ctx.stroke();
-      }
-      const iconRadius = Math.min(54, radius * 0.96);
+      halo(ctx, 0, 0, radius * 1.43, "rgba(249,230,186,.37)");
       const bell = decodedSprite(this.snowBellImage) ?? this.bell;
-      ctx.rotate(Math.sin(t * 1.6) * 0.065);
-      ctx.shadowColor = "rgba(14,33,55,.38)";
-      ctx.shadowBlur = Math.min(8, radius * 0.19);
-      ctx.shadowOffsetY = radius * 0.045;
-      ctx.drawImage(bell, -iconRadius, -iconRadius, iconRadius * 2, iconRadius * 2);
+      ctx.rotate(Math.sin(t * 1.6) * 0.045);
+      ctx.shadowColor = "rgba(21,43,55,.48)";
+      ctx.shadowBlur = radius * 0.16;
+      ctx.shadowOffsetY = radius * 0.07;
+      ctx.drawImage(bell, -radius, -radius, radius * 2, radius * 2);
       ctx.restore();
-      if (ready) {
-        ctx.save();
-        ctx.font = "600 15px system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = "#13272eea";
-        ctx.fillStyle = "#bcffdb";
-        ctx.strokeText("已瞄准，张掌发射", x, y + radius + 18);
-        ctx.fillText("已瞄准，张掌发射", x, y + radius + 18);
-        ctx.restore();
-      }
     }
 
     drawBellImpact(dt, radius) {
@@ -1757,24 +1830,16 @@
       ctx.globalAlpha = 1;
     }
 
-    drawProjectile(dt, bellTarget, targetRadius, onBellImpact) {
+    drawProjectile(dt) {
       const { ctx, projectile } = this;
-      const aim = projectile.aim;
-      if (aim) {
-        projectile.x = aim.startX * this.width;
-        projectile.y = aim.startY * this.height;
-        projectile.vx = (aim.x * this.width - projectile.x) / aim.duration;
-        projectile.vy = (aim.y * this.height - projectile.y) / aim.duration - 180 * aim.duration;
-      }
-      projectile.age += dt;
-      const now = aim ? Math.min(projectile.age, aim.duration) : projectile.age;
+      const now = projectile.age += dt;
       const x = projectile.x + projectile.vx * now;
       const y = projectile.y + projectile.vy * now + 180 * now * now;
       if (now > 1.05) {
         this.projectile = null;
         return;
       }
-      const radius = projectile.radius * (aim ? 1 - 0.65 * now / aim.duration : 1 - now * 0.38);
+      const radius = projectile.radius * (1 - now * 0.38);
       const alpha = clamp((1.05 - now) / 0.29);
       const dispersal = clamp(now / 0.46);
       this.drawSnowDust(projectile.x, projectile.y, projectile.radius * (0.83 + dispersal * 2.16),
@@ -1802,17 +1867,6 @@
       }
       ctx.globalAlpha = 1;
       this.drawPackedSnow(x, y, radius, alpha, Math.sin(now * 3.4) * Math.sign(projectile.vx || 1) * 0.66);
-      if (aim && now >= aim.duration) {
-        this.projectile = null;
-        if (bellTarget) {
-          const dx = bellTarget.x * this.width - x;
-          const dy = bellTarget.y * this.height - y;
-          const hit = Math.hypot(dx, dy) <= targetRadius + radius;
-          const direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "右" : "左") : (dy > 0 ? "下" : "上");
-          this.bellImpact = { x: x / this.width, y: y / this.height, age: 0, hit };
-          onBellImpact?.(hit, direction);
-        }
-      }
     }
 
     drawInstrumentBackdrop() {

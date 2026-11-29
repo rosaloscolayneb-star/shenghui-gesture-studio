@@ -35,9 +35,9 @@
   const bellGameButton = byId('snow-bell-game');
   const bellScore = byId('snow-bell-score');
   const bellTargets = [
-    { x: 0.50, y: 0.52, label: '中间', first: true },
-    { x: 0.72, y: 0.46, label: '右侧' },
-    { x: 0.52, y: 0.27, label: '上方' },
+    { x: 0.25, label: '左侧', first: true },
+    { x: 0.76, label: '右侧' },
+    { x: 0.52, label: '中间' },
   ];
   const frostButton = byId('frost-toggle');
   const resetButton = byId('snow-reset');
@@ -327,6 +327,8 @@
     const area = surface.getBoundingClientRect();
     const x = clamp((event.clientX - area.left) / area.width);
     const y = clamp((event.clientY - area.top) / area.height);
+    pointer.keyboardRoll = false;
+    if (pointer.down && mode === 'video' && bellHits !== null) trackRollDirection(pointer, x);
     if (pointer.active) {
       const dx = x - pointer.x;
       const dy = y - pointer.y;
@@ -460,15 +462,16 @@
   function setBellGame(enabled) {
     resetSnow();
     bellHits = enabled ? 0 : null;
+    app.dataset.bell = enabled ? 'on' : 'off';
     bellGameButton.setAttribute('aria-pressed', String(enabled));
     bellGameButton.querySelector('span').textContent = enabled ? '退出投铃' : '雪球投铃';
     bellScore.hidden = !enabled;
-    bellScore.textContent = enabled ? '0 / 3 · 瞄准中间的铃铛' : '';
+    bellScore.textContent = enabled ? '0 / 3 · 敲响左侧铃铛' : '';
     resetButton.querySelector('span').textContent = enabled ? '重新投铃' : '重来';
     if (mode !== 'video') return;
-    surface.setAttribute('aria-label', enabled ? '方向键移动准星，按住回车或空格蓄雪，松开投铃' : modes.video.surface);
+    surface.setAttribute('aria-label', enabled ? '按住空格或回车，用左右方向键滚动雪球，松开撞铃' : modes.video.surface);
     if (enabled) {
-      Object.assign(pointer, { x: 0.5, y: 0.65, dx: 0, dy: 0, down: false });
+      Object.assign(pointer, { x: 0.5, dx: 0, dy: 0, down: false, keyboardRoll: false });
     }
   }
 
@@ -484,8 +487,8 @@
       resetButton.querySelector('span').textContent = '再玩一轮';
     } else {
       const progress = `${bellHits} / 3`;
-      bellScore.textContent = hit ? `命中 · ${progress} · 瞄准${bellTargets[bellHits].label}铃铛`
-        : `投偏了 · ${progress} · 往${direction}移再投`;
+      bellScore.textContent = hit ? `命中 · ${progress} · 接着敲响${bellTargets[bellHits].label}铃铛`
+        : `滚出雪道 · ${progress} · 试着向${direction}推`;
     }
   }
 
@@ -494,13 +497,23 @@
     charge = 0;
   }
 
+  function trackRollDirection(grip, x, now = performance.now()) {
+    grip.rollAnchor ??= grip.x;
+    const delta = x - grip.rollAnchor;
+    if (Math.abs(delta) < (grip.cameraSpace ? 0.012 : 0.004)) return;
+    grip.rollDirection = Math.sign(delta);
+    grip.rollAnchor = x;
+    grip.rollAt = now;
+  }
+
   function fire(origin, now = performance.now()) {
     if (charge < 0.025 || bellInFlight || bellHits === bellTargets.length) return;
     bellInFlight = Boolean(bellTargets[bellHits]);
     const moving = now - origin.vectorAt < 260;
     launch = { x: origin.x, y: origin.y, dx: moving ? origin.dx : 0, dy: moving ? origin.dy : 0,
-      cameraSpace: Boolean(origin.cameraSpace), trackId: origin.trackId, releasedAt: now / 1000,
-      id: ++launchId, strength: charge, active: true, pinch: 0.2 };
+      rollDirection: now - origin.rollAt < 400 ? origin.rollDirection : 0,
+      cameraSpace: Boolean(origin.cameraSpace),
+      id: ++launchId, strength: charge, active: true };
     burst = 1;
     clearSnowCharge();
   }
@@ -518,6 +531,7 @@
           dx: 0, dy: 0, vectorAt: -Infinity, openSince: null, confirmed: false, cameraSpace: true, active: true };
         const dx = hand.x - snowGrip.x;
         const dy = hand.y - snowGrip.y;
+        if (bellHits !== null) trackRollDirection(snowGrip, hand.x, now);
         if (Math.hypot(dx, dy) > 0.008) Object.assign(snowGrip, { dx, dy, vectorAt: now });
         Object.assign(snowGrip, { x: hand.x, y: hand.y, at: now, openSince: null });
         snowGrip.confirmed ||= hand.fist || now - snowGrip.since >= 26;
@@ -656,10 +670,10 @@
       }
       if (launch && renderer.lastLaunchId !== launch.id) control = launch;
       if (bellHits === bellTargets.length) hint = '三只铃铛都响了 · 选择「再玩一轮」可重新挑战';
-      else if (bellInFlight) hint = '雪球飞出';
+      else if (bellInFlight) hint = '雪球正在雪道上滚动';
       else if (bellHits !== null) hint = cameraState === 'ready' && !pointer.down
-        ? '握拳移动准星，对准铃铛后张掌'
-        : '按住铃铛，松手投球 · 也可用方向键瞄准、空格投球';
+        ? '握拳左右滚球，朝铃铛推一下，再张掌松手'
+        : '按住左右拖动，松手撞铃 · 键盘按住空格，用左右键滚球';
       else if (charge >= 1) hint = pointer.down ? '蓄雪完成 · 松开发射' : '蓄雪完成 · 张掌发射';
       else if (charge > 0) hint = `正在蓄雪 · ${Math.round(charge * 100)}%`;
       else if (burst > 0.3) hint = '雪球已发射';
@@ -686,9 +700,6 @@
     burst = Math.max(0, burst - dt * 2.9);
     if (burst === 0 && launch && renderer.lastLaunchId === launch.id) launch = null;
     if (now - lastUI > 54) {
-      if (mode === 'video' && bellTargets[bellHits] && !bellInFlight && snowGrip?.confirmed && renderer.bellAimReady) {
-        hint = '已瞄准，张掌发射';
-      }
       if (gestureStatus.textContent !== hint) gestureStatus.textContent = hint;
       if (cameraState === 'ready') {
         const count = cameraHand.hands.length;
@@ -876,6 +887,8 @@
     }
     surface.setPointerCapture(event.pointerId);
     Object.assign(pointer, { down: true, owner: event.pointerId, since: performance.now(), dx: 0, dy: 0, vectorAt: -Infinity });
+    pointer.rollAnchor = pointer.x;
+    pointer.rollDirection = 0;
     clearSnowCharge();
     if (mode === 'instrument' || (mode === 'video' && bellHits !== null)) startSound();
   });
@@ -906,12 +919,14 @@
   surface.addEventListener('lostpointercapture', cancelPointer);
   surface.addEventListener('keydown', (event) => {
     if (mode === 'video' && bellTargets[bellHits]) {
-      const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-      if (moves[event.key]) {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault();
+        if (bellInFlight || (pointer.down && typeof pointer.owner !== 'string')) return;
         pointer.active = true;
-        pointer.x = clamp(pointer.x + moves[event.key][0] * 0.035);
-        pointer.y = clamp(pointer.y + moves[event.key][1] * 0.035);
+        pointer.keyboardRoll = true;
+        const x = clamp(pointer.x + (event.key === 'ArrowLeft' ? -0.035 : 0.035));
+        if (pointer.down) trackRollDirection(pointer, x);
+        pointer.x = x;
         return;
       }
     }
@@ -920,6 +935,8 @@
     if (mode === 'music') { if (memory !== null) setMemory(null); else scatter(); return; }
     const useAim = mode === 'video' && Boolean(bellTargets[bellHits]);
     pointer.owner = event.key;
+    pointer.rollAnchor = pointer.x;
+    pointer.rollDirection = 0;
     Object.assign(pointer, { active: true, down: true, x: useAim ? pointer.x : 0.5, y: useAim ? pointer.y : 0.55, dx: 0, dy: 0, since: performance.now(), vectorAt: -Infinity });
     clearSnowCharge();
     if (mode === 'instrument' || useAim) startSound();
