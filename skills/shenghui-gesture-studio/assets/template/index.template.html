@@ -66,6 +66,15 @@
         </header>
         <section class="stage" id="stage" role="tabpanel" aria-labelledby="tab-music">
           <canvas id="stage-canvas" aria-label="实时手势视听画面"></canvas>
+          <div id="postcard-overlay" class="postcard-overlay" aria-hidden="true" hidden>
+            <div id="postcard-face" class="postcard-face">
+              <div id="postcard-art" class="postcard-art"></div>
+              <div class="postcard-caption">
+                <div class="postcard-caption-heading"><b id="postcard-title"></b><span id="postcard-stamp"></span></div>
+                <p id="postcard-line"></p>
+              </div>
+            </div>
+          </div>
           <div id="stage-input" class="stage-input" role="button" tabindex="0" aria-label="按回车聚合或散开粒子"></div>
           <div class="stage-top">
             <span class="live-pill" id="live-pill" data-state="off"><i></i><span id="live-label">预览模式</span></span>
@@ -139,7 +148,7 @@
             <div class="mode-guide" data-mode-guide="music"><span><b>张掌</b> 散开</span><span><b>握拳</b> 聚合</span><span><b>捏合</b> 查看明信片</span><span><b>移动手掌</b> 旋转</span></div>
             <div class="mode-guide" data-mode-guide="instrument" hidden>
               <div class="instrument-guide" data-instrument-guide="fingers"><span><b>伸指</b> 发声</span><span><b>收回再伸</b> 重弹</span><span><b>多指同时伸出</b> 合奏</span></div>
-              <div class="instrument-guide" data-instrument-guide="glide" hidden><span><b>左手两指</b> 调音量</span><span><b>右手两指</b> 调频率</span><span><b>移动手掌</b> 改变速度读数</span></div>
+              <div class="instrument-guide" data-instrument-guide="glide" hidden><span><b>左手拇指与食指</b> 张开渐响</span><span><b>右手拇指与食指</b> 张开升音</span><span><b>左手合拢</b> 静音</span></div>
             </div>
             <div class="mode-guide" data-mode-guide="video" hidden><span><b>食指</b> 擦雾</span><span><b>握拳</b> 蓄雪</span><span><b>握得越久</b> 雪球越大</span><span><b>张掌</b> 发射</span></div>
           </section>

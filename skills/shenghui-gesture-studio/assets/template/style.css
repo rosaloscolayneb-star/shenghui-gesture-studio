@@ -235,6 +235,31 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 .stage-frame:fullscreen .stage { height: auto; min-height: 0; flex: 1; border-radius: 0; }
 .stage-frame:fullscreen .studio-home { display: none; }
 .stage canvas, .stage-input { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.postcard-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.postcard-face {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: #e6f6e8;
+  box-shadow: 0 10px 26px #0005;
+  will-change: transform, opacity;
+}
+.stage .postcard-art canvas { position: static; width: 100%; height: auto; }
+.postcard-caption { padding: 0 8% .65em; font-size: var(--postcard-body, 1rem); color: #405750; }
+.postcard-caption-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .3em;
+  font: var(--postcard-title, 1.25rem)/1.16 var(--display-face);
+  color: #284843;
+}
+.postcard-caption-heading span { color: #90613d; }
+.postcard-caption p { margin: .44em 0 0; line-height: 1.22; }
 .stage-input { z-index: 1; cursor: crosshair; touch-action: none; }
 .app[data-mode=music] .stage-input { touch-action: pan-y; }
 .stage-input:focus-visible { outline-offset: -5px; }

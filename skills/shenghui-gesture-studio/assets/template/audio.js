@@ -35,6 +35,7 @@
     [17.62, 0.014, 0.19],
     [24.38, 0.008, 0.11],
   ];
+  const glideScale = [55, 57, 59, 62, 64, 67, 69, 71, 74, 76, 79];
 
   class SoundAudio {
     constructor() {
@@ -51,6 +52,9 @@
       this.lastAnalysisAt = 0;
       this.lastVoiceFrequency = 0;
       this.lastVoiceGain = 0;
+      this.glideNote = null;
+      this.glideReleasedAt = -Infinity;
+      this.fingerVoices = new Map();
       window.addEventListener?.('pagehide', () => this.stopMicrophone());
       window.document?.addEventListener('visibilitychange', () => {
         if (window.document.hidden) this.stopMicrophone();
@@ -377,10 +381,35 @@
     }
 
     fingerNote(midi) {
-      if (this.context?.state !== 'running') return false;
-      const at = this.context.currentTime + 0.006;
-      this.tone(midi, at, 0.43, 0.092, 'triangle', this.bus, 0.005);
-      this.tone(midi + 12, at, 0.18, 0.027, 'sine', this.bus, 0.003);
+      const context = this.context;
+      if (context?.state !== 'running' || !Number.isFinite(midi)) return false;
+      if (!this.fingerWave) {
+        // The fundamental and two quiet overtones form the body of a struck electric piano note.
+        this.fingerWave = context.createPeriodicWave(new Float32Array(5), Float32Array.of(0, 1, 0.18, 0.08, 0.026));
+      }
+      const at = context.currentTime + 0.003;
+      const voice = context.createGain();
+      voice.connect(this.bus);
+      // Shorten the previous note of this pitch so quick repeats stay distinct.
+      this.fingerVoices.get(midi)?.gain.setTargetAtTime(0, at, 0.011);
+      this.fingerVoices.set(midi, voice);
+
+      const body = context.createOscillator();
+      const envelope = context.createGain();
+      body.setPeriodicWave(this.fingerWave);
+      body.frequency.value = midiToHz(midi);
+      envelope.gain.setValueAtTime(0.0001, at);
+      envelope.gain.exponentialRampToValueAtTime(0.142, at + 0.006);
+      envelope.gain.exponentialRampToValueAtTime(0.047, at + 0.077);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, at + 0.36);
+      body.connect(envelope).connect(voice);
+      body.onended = () => {
+        voice.disconnect();
+        if (this.fingerVoices.get(midi) === voice) this.fingerVoices.delete(midi);
+      };
+      this.tone(midi + 12.07, at, 0.105, 0.028, 'sine', voice, 0.005);
+      body.start(at);
+      body.stop(at + 0.372);
       return true;
     }
 
@@ -435,31 +464,66 @@
       noise.stop(at + duration + 0.01);
     }
 
+    createGlideVoice(context) {
+      this.voiceOsc = context.createOscillator();
+      this.voiceOsc.setPeriodicWave(context.createPeriodicWave(
+        new Float32Array(5), Float32Array.of(0, 1, 0.16, 0.085, 0.027),
+      ));
+      this.voiceGain = context.createGain();
+      this.voiceGain.gain.value = 0;
+      const filter = context.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1750;
+      filter.Q.value = -3;
+      this.voiceOsc.connect(filter).connect(this.voiceGain).connect(this.bus);
+      const vibrato = context.createOscillator();
+      vibrato.frequency.value = 4.8;
+      const depth = context.createGain();
+      depth.gain.value = 4;
+      vibrato.connect(depth).connect(this.voiceOsc.detune);
+      vibrato.start();
+      this.voiceOsc.start();
+    }
+
     voice({ midi, volume, active }) {
       const context = this.context;
-      if (context?.state !== 'running' || (!active && !this.voiceGain)) return;
-      if (!this.voiceGain) {
-        this.voiceOsc = context.createOscillator();
-        this.voiceOsc.type = 'triangle';
-        this.voiceGain = context.createGain();
-        this.voiceGain.gain.value = 0;
-        const filter = context.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.value = 2300;
-        this.voiceOsc.connect(filter).connect(this.voiceGain).connect(this.bus);
-        this.voiceOsc.start();
-      }
-      const frequency = midiToHz(clamp(Number.isFinite(midi) ? midi : 60, 35, 92));
-      const gain = active ? clamp(Number(volume) || 0, 0, 1) * 0.24 : 0;
+      if (context?.state !== 'running') return 0;
       const now = context.currentTime;
+      if (!active) {
+        if (this.lastVoiceGain !== 0) {
+          this.voiceGain.gain.setTargetAtTime(0, now, 0.032);
+          this.lastVoiceGain = 0;
+        }
+        if (this.glideNote !== null) {
+          this.glideNote = null;
+          this.glideReleasedAt = now;
+        }
+        return 0;
+      }
+      if (!this.voiceGain) this.createGlideVoice(context);
+
+      const pitch = clamp(Number.isFinite(midi) ? midi : 67, glideScale[0], glideScale[glideScale.length - 1]);
+      const starting = this.glideNote === null;
+      const nearest = glideScale.reduce((closest, note) => Math.abs(note - pitch) < Math.abs(closest - pitch) ? note : closest);
+      // Hysteresis keeps small tracking movements near a note boundary from flipping between two pitches.
+      if (starting || Math.abs(pitch - nearest) + 0.45 < Math.abs(pitch - this.glideNote)) this.glideNote = nearest;
+      const bend = clamp((pitch - this.glideNote) * 0.25, -0.22, 0.22);
+      const frequency = midiToHz(this.glideNote + bend);
       if (Math.abs(this.lastVoiceFrequency - frequency) > 0.15) {
-        this.voiceOsc.frequency.setTargetAtTime(frequency, now, 0.017);
+        if (starting && now - this.glideReleasedAt > 0.15) {
+          this.voiceOsc.frequency.cancelScheduledValues(now);
+          this.voiceOsc.frequency.setValueAtTime(frequency, now);
+        } else {
+          this.voiceOsc.frequency.setTargetAtTime(frequency, now, 0.039);
+        }
         this.lastVoiceFrequency = frequency;
       }
+      const gain = clamp(Number(volume) || 0, 0, 1) * (0.23 - (this.glideNote - 55) * 0.002);
       if (Math.abs(this.lastVoiceGain - gain) > 0.001 || (gain === 0 && this.lastVoiceGain !== 0)) {
-        this.voiceGain.gain.setTargetAtTime(gain, now, gain < this.lastVoiceGain ? 0.026 : 0.014);
+        this.voiceGain.gain.setTargetAtTime(gain, now, gain < this.lastVoiceGain ? 0.038 : 0.023);
         this.lastVoiceGain = gain;
       }
+      return frequency;
     }
 
     analyze() {

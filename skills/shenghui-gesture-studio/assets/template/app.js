@@ -5,7 +5,7 @@
   const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value));
   const modes = {
     music: { hint: '点击粒子试散开 · 点击明信片看细节', live: '张掌散开 · 捏合查看明信片', surface: '按回车聚合或散开粒子' },
-    instrument: { hint: '按住画面，左右调音量、上下调频率', live: '左手指距调音量 · 右手指距调频率', surface: '按住回车演奏，A S D F 打鼓' },
+    instrument: { hint: '按住画面，左右调音量、上下调音高', live: '左手合拢静音 · 右手张开升高音', surface: '按住回车演奏，A S D F 打鼓' },
     video: { hint: '移动鼠标擦雾 · 按住蓄雪，松开发射', live: '食指擦雾 · 握拳蓄雪 · 张掌发射', surface: '按住回车蓄雪，松开发射' },
   };
   const fingerHints = { hint: '点琴键或按数字键 1–5 试弹', live: '伸出手指发声 · 多指可以合奏', surface: '按回车试音，数字键 1 到 5 弹奏' };
@@ -95,10 +95,8 @@
   let snowReset = 0;
   let bellHits = null;
   let bellInFlight = false;
-  let bellFist = null;
+  let snowGrip = null;
   let charge = 0;
-  let chargeStart = null;
-  let chargeLastFist = -Infinity;
   let burst = 0;
   let launch = null;
   let launchId = 0;
@@ -183,19 +181,7 @@
     recordButton.hidden = mode !== 'instrument';
     photoButton.hidden = mode !== 'video';
     photoButton.disabled = stage.dataset.camera !== 'on';
-    if (memoryButton) {
-      memoryButton.hidden = mode !== 'music';
-      memoryButton.setAttribute('aria-pressed', String(memory !== null));
-      const label = memoryButton.querySelector('span');
-      if (label) label.textContent = memory === null ? '查看明信片' : '关闭明信片';
-      memoryNavigation.hidden = mode !== 'music' || memory === null;
-      const total = renderer.memoryCount;
-      memoryCount.hidden = !total || (!scattered && !discoveredMemories.size);
-      if (!memoryCount.hidden) {
-        memoryCount.textContent = discoveredMemories.size === total
-          ? `已集齐 ${total}/${total}` : `已发现 ${discoveredMemories.size}/${total}`;
-      }
-    }
+    updateMemoryControls();
     for (const [button, active] of [[snowButton, snowEnabled], [frostButton, frostEnabled], [mirrorButton, mirrorCamera]]) {
       if (!button) continue;
       button.hidden = mode !== 'video';
@@ -456,7 +442,22 @@
     burst = 0.88;
     spreadButton.dataset.state = scattered ? 'open' : 'closed';
     spreadButton.querySelector('span').textContent = scattered ? '聚合' : '散开';
-    updateControls();
+    updateMemoryControls();
+  }
+
+  function updateMemoryControls() {
+    if (!memoryButton) return;
+    memoryButton.hidden = mode !== 'music';
+    memoryButton.setAttribute('aria-pressed', String(memory !== null));
+    const label = memoryButton.querySelector('span');
+    if (label) label.textContent = memory === null ? '查看明信片' : '关闭明信片';
+    memoryNavigation.hidden = mode !== 'music' || memory === null;
+    const total = renderer.memoryCount;
+    memoryCount.hidden = !total || (!scattered && !discoveredMemories.size);
+    if (!memoryCount.hidden) {
+      memoryCount.textContent = discoveredMemories.size === total
+        ? `已集齐 ${total}/${total}` : `已发现 ${discoveredMemories.size}/${total}`;
+    }
   }
 
   function setMemory(index, source = null) {
@@ -474,7 +475,8 @@
       pinchTarget = null;
       if (document.activeElement === previousCard || document.activeElement === followingCard) memoryButton.focus({ preventScroll: true });
     }
-    updateControls();
+    nextPaint = 0;
+    updateMemoryControls();
   }
 
   function nextMemory(direction = 1, preferUnread = false) {
@@ -496,10 +498,7 @@
 
   function resetSnow() {
     bellInFlight = false;
-    bellFist = null;
-    charge = 0;
-    chargeStart = null;
-    chargeLastFist = -Infinity;
+    clearSnowCharge();
     burst = 0;
     launch = null;
     snowReset++;
@@ -536,20 +535,51 @@
     }
   }
 
-  function fire(origin) {
+  function clearSnowCharge() {
+    snowGrip = null;
+    charge = 0;
+  }
+
+  function fire(origin, now = performance.now()) {
     if (charge < 0.025 || bellInFlight || bellHits === bellTargets.length) return;
-    if (bellTargets[bellHits]) {
-      if (origin.cameraSpace && bellFist) origin = bellFist;
-      bellInFlight = true;
-    }
-    bellFist = null;
-    const moving = performance.now() - origin.vectorAt < 425;
+    bellInFlight = Boolean(bellTargets[bellHits]);
+    const moving = now - origin.vectorAt < 260;
     launch = { x: origin.x, y: origin.y, dx: moving ? origin.dx : 0, dy: moving ? origin.dy : 0,
       cameraSpace: Boolean(origin.cameraSpace), id: ++launchId, strength: charge, active: true, pinch: 0.2 };
     burst = 1;
-    charge = 0;
-    chargeStart = null;
-    chargeLastFist = -Infinity;
+    clearSnowCharge();
+  }
+
+  function trackSnowGrip(frame, now) {
+    if (snowGrip && now - snowGrip.at > 420) clearSnowCharge();
+    const hand = snowGrip && snowGrip.trackId !== frame.trackId
+      ? frame.hands.find((item) => item.trackId === snowGrip.trackId)
+      : frame.active ? frame : null;
+
+    if (frame.fresh && hand) {
+      const pose = hand.poseCandidate ?? (hand.fist ? 'fist' : hand.open ? 'open' : 'idle');
+      if (pose === 'fist') {
+        snowGrip ??= { trackId: hand.trackId, since: now, x: hand.x, y: hand.y,
+          dx: 0, dy: 0, vectorAt: -Infinity, openSince: null, confirmed: false, cameraSpace: true, active: true };
+        const dx = hand.x - snowGrip.x;
+        const dy = hand.y - snowGrip.y;
+        if (Math.hypot(dx, dy) > 0.008) Object.assign(snowGrip, { dx, dy, vectorAt: now });
+        Object.assign(snowGrip, { x: hand.x, y: hand.y, at: now, openSince: null });
+        snowGrip.confirmed ||= hand.fist || now - snowGrip.since >= 26;
+        charge = snowGrip.confirmed ? clamp((now - snowGrip.since) / 1300 + 0.09) : 0;
+      } else if (snowGrip?.confirmed && pose === 'open') {
+        // Opening the fingers can shift the observed palm. Launch from the last fist position.
+        snowGrip.openSince ??= now;
+        if (hand.open || now - snowGrip.openSince >= 26) fire(snowGrip, now);
+      } else if (snowGrip) {
+        snowGrip.openSince = null;
+        if (!snowGrip.confirmed) clearSnowCharge();
+      }
+    } else if (frame.fresh && snowGrip) {
+      snowGrip.openSince = null;
+    }
+
+    return snowGrip ?? (hand && { ...hand, cameraSpace: true, active: true });
   }
 
   function playFingers(left, right, now, speed) {
@@ -586,13 +616,14 @@
       ?? (screenLeft === right ? screenRight : screenLeft);
     if (instrumentMode === 'fingers') return playFingers(left, right, now, motion.speed);
     const active = Boolean(pointer.down || (left && right && !left.fist && !right.fist));
-    const volume = !active ? 0 : pointer.down ? pointer.x : Math.pow(clamp((left.pinch - 0.025) / 0.89), 1.15);
-    const frequency = !active ? 0 : 155 * 2 ** (3 * (pointer.down ? 1 - pointer.y : right.pinch));
-    const midi = frequency ? 69 + 12 * Math.log2(frequency / 440) : 60;
+    const opening = !active ? 0 : pointer.down ? pointer.x : clamp((left.pinch - 0.08) / 0.64);
+    const volume = opening ** 1.35;
+    const pitch = !active ? 0 : pointer.down ? 1 - pointer.y : clamp((right.pinch - 0.04) / 0.8);
+    const midi = 55 + 24 * pitch;
     const speed = pointer.down
       ? clamp(Math.hypot(pointer.dx, pointer.dy) * 18) * Math.exp(-(performance.now() - pointer.vectorAt) / 230)
       : motion.speed;
-    audio.voice({ midi, volume, active });
+    const frequency = audio.voice({ midi, volume, active }) ?? 0;
     return { instrumentMode: 'glide', volume, frequency, speed, volumeHand: left, frequencyHand: right };
   }
 
@@ -600,10 +631,7 @@
     pointer.down = false;
     pointer.active = false;
     pointer.treeTap = null;
-    charge = 0;
-    chargeStart = null;
-    chargeLastFist = -Infinity;
-    bellFist = null;
+    clearSnowCharge();
     if (mode === 'instrument' && instrumentMode === 'glide') {
       audio.voice({ midi: 60, volume: 0, active: false });
     }
@@ -672,13 +700,21 @@
         memoryCursor.hot = Number.isInteger(hit);
         memoryCursor.index = hit;
         if (cameraHand.pinched && memoryCursor.hot && memory === null) {
-          if (pinchTarget !== hit) { pinchTarget = hit; pinchTargetSince = now; }
-          if (cameraHand.newPinch || (cameraHand.fresh && now - pinchTargetSince >= 150)) setMemory(hit, 'camera');
-        } else pinchTarget = null;
+          if (cameraHand.newPinch || (cameraHand.fresh && pinchTarget === hit && now - pinchTargetSince >= 24)) {
+            lastMemoryHold = now;
+            setMemory(hit, 'camera');
+          } else if (cameraHand.fresh && pinchTarget !== hit) {
+            pinchTarget = hit;
+            pinchTargetSince = now;
+          }
+        } else if (cameraHand.fresh || !cameraHand.active) pinchTarget = null;
       } else pinchTarget = null;
       if (memorySource === 'camera') {
         if (cameraHand.pinched && cameraHand.fresh) lastMemoryHold = now;
-        else if (!cameraHand.pinched && now - lastMemoryHold > 220) setMemory(null);
+        else if (!cameraHand.pinched) {
+          const released = cameraHand.active && cameraHand.fresh && cameraHand.pinch > 0.32;
+          if (released || now - lastMemoryHold > 220) setMemory(null);
+        }
       }
       if (memory !== null) hint = memorySource === 'camera' ? '松开指尖返回' : '点击画面或按退出键返回 · 左右键翻看';
       else if (cameraHand.active && cameraHand.pinched) hint = '保持捏合，移到一张明信片上';
@@ -687,32 +723,19 @@
         hint = cameraState === 'ready' ? `捏住${target} · 握拳收回星云` : `点击${target} · 点击空处收回星云`;
       }
     } else if (mode === 'video') {
-      if (cameraHand.active) control = { ...cameraHand, cameraSpace: true };
       if (bellInFlight || bellHits === bellTargets.length) {
-        charge = 0;
-        chargeStart = null;
+        clearSnowCharge();
       } else if (pointer.down) {
         charge = clamp((now - pointer.since) / 1300 + 0.09);
         control = pointer;
-      } else if (cameraHand.fist) {
-        chargeStart = chargeStart ?? now;
-        chargeLastFist = now;
-        charge = clamp((now - chargeStart) / 1300 + 0.09);
-        if (bellHits !== null) bellFist = { ...motion };
-      } else if (cameraHand.open && chargeStart !== null && now - chargeLastFist < 750) {
-        fire(motion);
-      } else if (chargeStart !== null && now - chargeLastFist >= 750) {
-        chargeStart = null;
-        charge = 0;
-        bellFist = null;
-      } else if (bellFist && chargeStart !== null) {
-        control = { ...bellFist, active: true };
+      } else {
+        control = trackSnowGrip(cameraHand, now) ?? pointer;
       }
-      if (frostEnabled && bellHits === null && !pointer.down) {
+      if (frostEnabled && bellHits === null && !pointer.down && !snowGrip) {
         if (cameraHand.point) frostClear = { x: cameraHand.indexX, y: cameraHand.indexY, cameraSpace: true };
         else if (!cameraHand.active && pointer.active) frostClear = pointer;
       }
-      if (launch && (burst > 0.7 || (bellInFlight && renderer.lastLaunchId !== launch.id))) control = launch;
+      if (launch && renderer.lastLaunchId !== launch.id) control = launch;
       if (bellHits === bellTargets.length) hint = '三只铃铛都响了 · 选择「再玩一轮」可重新挑战';
       else if (bellInFlight) hint = '雪球飞出';
       else if (bellHits !== null) hint = cameraState === 'ready' && !pointer.down
@@ -743,7 +766,11 @@
     }
     if (heroVisible) updateHolidayPulse(metrics, now, dt);
     burst = Math.max(0, burst - dt * 2.9);
-    if (burst === 0 && !bellInFlight) launch = null;
+    if (burst === 0 && launch && renderer.lastLaunchId === launch.id) launch = null;
+    if (mode === 'instrument' && instrumentMode === 'fingers') {
+      fingerKeys.forEach((key, finger) => key.classList.toggle('flash', now < keyFlashUntil[finger]
+        || instrumentMetrics.fingers.some((item) => item.finger === finger && item.active)));
+    }
     if (now - lastUI > 54) {
       if (gestureStatus.textContent !== hint) gestureStatus.textContent = hint;
       if (cameraState === 'ready') {
@@ -756,10 +783,6 @@
         bar.style.setProperty('--level', `${3 + volume * 13}px`);
         bar.style.setProperty('--bright', `${0.31 + volume * 0.69}`);
       });
-      if (mode === 'instrument' && instrumentMode === 'fingers') {
-        fingerKeys.forEach((key, finger) => key.classList.toggle('flash', now < keyFlashUntil[finger]
-          || instrumentMetrics.fingers.some((item) => item.finger === finger && item.active)));
-      }
       lastUI = now;
     }
   }
@@ -940,8 +963,7 @@
     }
     surface.setPointerCapture(event.pointerId);
     Object.assign(pointer, { down: true, owner: event.pointerId, since: performance.now(), dx: 0, dy: 0, vectorAt: -Infinity });
-    chargeStart = null;
-    charge = 0;
+    clearSnowCharge();
     if (mode === 'instrument') startSound();
   });
   surface.addEventListener('pointerleave', (event) => {
@@ -987,8 +1009,7 @@
     const useAim = mode === 'video' && Boolean(bellTargets[bellHits]);
     pointer.owner = event.key;
     Object.assign(pointer, { active: true, down: true, x: useAim ? pointer.x : 0.5, y: useAim ? pointer.y : 0.55, dx: 0, dy: 0, since: performance.now(), vectorAt: -Infinity });
-    chargeStart = null;
-    charge = 0;
+    clearSnowCharge();
     if (mode === 'instrument') startSound();
   });
   surface.addEventListener('keyup', (event) => {

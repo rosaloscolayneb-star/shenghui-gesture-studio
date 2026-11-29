@@ -343,6 +343,27 @@
     return card;
   }
 
+  function lightMemoryCards(cards) {
+    const padding = 45;
+    const shadow = document.createElement("canvas");
+    shadow.width = cards[0].width + padding * 2;
+    shadow.height = cards[0].height + padding * 2;
+    const ctx = shadow.getContext("2d");
+    ctx.shadowColor = "rgba(231,225,180,.36)";
+    ctx.shadowBlur = 35;
+    ctx.fillStyle = "#e6f6e8";
+    ctx.fillRect(padding, padding, cards[0].width, cards[0].height);
+    return cards.map((card) => {
+      const lit = document.createElement("canvas");
+      lit.width = shadow.width;
+      lit.height = shadow.height;
+      const surface = lit.getContext("2d");
+      surface.drawImage(shadow, 0, 0);
+      surface.drawImage(card, padding, padding);
+      return lit;
+    });
+  }
+
   function frostMask() {
     const sprite = document.createElement("canvas");
     sprite.width = sprite.height = 128;
@@ -570,10 +591,18 @@
       this.previewHands = null;
       this.memories = christmasPost;
       this.cards = christmasPost.map((_, index) => memoryCard(109 + index * 67, index));
+      this.litCards = lightMemoryCards(this.cards);
       this.memoryCount = this.cards.length;
       this.projectedCards = [];
       this.focusMemory = null;
       this.focusProgress = 0;
+      this.focusArt = document.getElementById("postcard-art");
+      this.focusLayer = this.focusArt?.replaceChildren ? document.getElementById("postcard-overlay") : null;
+      this.focusFace = document.getElementById("postcard-face");
+      this.focusTitle = document.getElementById("postcard-title");
+      this.focusStamp = document.getElementById("postcard-stamp");
+      this.focusLine = document.getElementById("postcard-line");
+      this.focusNeedsPaint = true;
       this.wipes = [];
       this.projectile = null;
       this.motionTime = 0;
@@ -635,6 +664,8 @@
       this.musicBackdrop = null;
       this.nebulaMist = null;
       this.spreadTrailsReady = false;
+      this.projectedCards = [];
+      this.focusNeedsPaint = true;
     }
 
     draw(options) {
@@ -649,6 +680,7 @@
       if (mode !== this.mode) {
         this.focusMemory = null;
         this.focusProgress = 0;
+        if (this.focusLayer) this.focusLayer.hidden = true;
         this.projectedCards = [];
         this.spreadTrailsReady = false;
         this.musicHit = 0;
@@ -664,21 +696,25 @@
       this.mode = mode;
       this.snowRevision = snowReset;
       this.snowMirror = mirrorCamera;
-      this.motionTime += dt * (options.reduceMotion ? 0.3 : 1);
+      const reading = this.focusLayer && mode === "music" && (Number.isInteger(memory) || this.focusProgress > 0);
+      const holdStage = reading && this.projectedCards.length > 0;
+      if (!holdStage) this.motionTime += dt * (options.reduceMotion ? 0.3 : 1);
       const motion = this.motionTime + (Number.isFinite(time) && time < 0.09 ? time * 0.4 : 0);
       this.beat = Math.max(
         this.beat * Math.exp(-dt * 5.8),
         clamp(Number(audio.hit) || 0) * (0.8 + clamp(audio.bass ?? 0) * 0.2),
       );
       const turn = gesture.active ? (clamp(gesture.x ?? 0.5) - 0.5) * 3.3 : 0;
-      this.yaw = approach(this.yaw, turn, dt, 4.5);
+      if (!holdStage) this.yaw = approach(this.yaw, turn, dt, 4.5);
 
       const { ctx, width, height, ratio } = this;
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
-      ctx.fillStyle = "#080d10";
-      ctx.fillRect(0, 0, width, height);
+      if (!holdStage) {
+        ctx.fillStyle = "#080d10";
+        ctx.fillRect(0, 0, width, height);
+      }
 
       if (mode === "video") {
         this.videoScene({ t: motion, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera,
@@ -688,10 +724,12 @@
       } else {
         this.discoveredMemories = options.discoveredMemories;
         this.hoveredMemory = memoryCursor?.index;
-        this.updateMusicSpread(Boolean(options.scattered), dt, options.reduceMotion);
-        this.musicScene(motion, audio, gesture, charge, burst, intensity, dt, options.reduceMotion);
+        if (!holdStage) {
+          this.updateMusicSpread(Boolean(options.scattered), dt, options.reduceMotion);
+          this.musicScene(motion, audio, gesture, charge, burst, intensity, dt, options.reduceMotion);
+        }
         this.drawMemory(memory, dt, options.reduceMotion);
-        if (memoryCursor && this.focusProgress < 0.22) {
+        if (memoryCursor && !reading && this.focusProgress < 0.22) {
           const color = memoryCursor.hot ? "#ffe8aa" : "#b8ffda";
           this.handMark(clamp(memoryCursor.x) * width, clamp(memoryCursor.y) * height, color, memoryCursor.hot ? 1 : 0.72, memoryCursor.hot ? 14 : 10);
         }
@@ -947,9 +985,8 @@
           const w = p.size * 2;
           const cardH = w * 0.8;
           ctx.globalAlpha = 0.70 + (p.depth > 0 ? 0.23 : 0);
-          ctx.shadowColor = "rgba(231,225,180,.36)";
-          ctx.shadowBlur = p.size * 0.5;
-          ctx.drawImage(this.cards[p.memory], -w / 2, -cardH / 2, w, cardH);
+          const padding = w / 6;
+          ctx.drawImage(this.litCards[p.memory], -w / 2 - padding, -cardH / 2 - padding, w + padding * 2, cardH + padding * 2);
           if (this.hoveredMemory === p.memory) {
             ctx.globalAlpha = 1;
             ctx.lineWidth = 2; ctx.strokeStyle = "#ffe5a3";
@@ -984,7 +1021,8 @@
       const reach = Math.min(66, Math.min(this.width, this.height) * 0.105);
       let nearest = null;
       let distance = Infinity;
-      for (const card of this.projectedCards.slice().reverse()) {
+      for (let index = this.projectedCards.length - 1; index >= 0; index -= 1) {
+        const card = this.projectedCards[index];
         if (card.x + card.size < 0 || card.x - card.size > this.width || card.y + card.size < 0 || card.y - card.size > this.height) continue;
         const dx = px - card.x;
         const dy = py - card.y;
@@ -1001,65 +1039,47 @@
     }
 
     drawMemory(selection, dt, reduced) {
-      const { ctx, width, height } = this;
+      const { focusLayer, focusFace, width, height } = this;
+      if (!focusLayer) return;
       const requested = Number.isInteger(selection) && selection >= 0 && selection < this.cards.length ? selection : null;
-      if (requested !== null && this.focusMemory !== requested) {
-        this.focusMemory = requested;
-        this.focusProgress = 0;
-      }
-      this.focusProgress = reduced ? Number(requested !== null) : approach(this.focusProgress, Number(requested !== null), dt, requested === null ? 12 : 10);
-      if (this.focusProgress <= 0.006) {
-        if (requested === null) this.focusMemory = null;
+      const previousCard = this.focusMemory;
+      const previousProgress = this.focusProgress;
+      if (requested !== null && this.focusMemory !== requested) this.focusMemory = requested;
+      this.focusProgress = reduced ? Number(requested !== null)
+        : clamp(this.focusProgress + (requested === null ? -dt / 0.11 : dt / 0.135));
+      if (this.focusProgress <= 0) {
+        this.focusMemory = null;
+        if (!focusLayer.hidden) focusLayer.hidden = true;
         return;
       }
+      if (!this.focusNeedsPaint && !focusLayer.hidden
+        && previousCard === this.focusMemory && previousProgress === this.focusProgress) return;
       const source = this.projectedCards.find((card) => card.memory === this.focusMemory);
       if (!source) return;
-      const easing = this.focusProgress * (2 - this.focusProgress);
+      const easing = 1 - (1 - this.focusProgress) ** 3;
       const cx = lerp(source.x, width / 2, easing);
       const cy = lerp(source.y, height * 0.51, easing);
       const panelWidth = Math.min(width * 0.82, height * 0.68, 350);
-      const cardWidth = lerp(source.size * 2, panelWidth, easing);
-      const cardHeight = cardWidth * 0.8;
-      const captionHeight = clamp(panelWidth * 0.23, 53, 73) * easing;
-      ctx.save();
-      ctx.globalAlpha = this.focusProgress;
-      ctx.fillStyle = "rgba(3,11,18,.69)";
-      ctx.fillRect(0, 0, width, height);
-      halo(ctx, cx, cy, cardWidth * 1.05, "rgba(94,147,145,.25)");
-      ctx.translate(cx, cy);
-      ctx.rotate(lerp(source.twist, -0.015, easing));
-      ctx.shadowColor = "rgba(21,49,35,0.75)";
-      ctx.shadowBlur = 21;
-      const top = -(cardHeight + captionHeight) / 2;
-      ctx.fillStyle = "#e6f6e8";
-      ctx.fillRect(-cardWidth / 2, top, cardWidth, cardHeight + captionHeight);
-      ctx.shadowBlur = 0;
-      ctx.drawImage(this.cards[this.focusMemory], -cardWidth / 2, top, cardWidth, cardHeight);
-      if (easing > 0.55) {
-        const { title, line, stamp } = this.memories[this.focusMemory];
-        const left = -cardWidth * 0.42;
-        const baseline = top + cardHeight + captionHeight * 0.16;
-        ctx.globalAlpha *= (easing - 0.55) / 0.45;
-        ctx.fillStyle = "#284843";
-        ctx.font = `600 ${clamp(panelWidth * 0.078, 16, 25)}px "Songti SC", "Noto Serif CJK SC", serif`;
-        ctx.fillText(title, left, baseline);
-        ctx.fillStyle = "#90613d";
-        ctx.font = `${clamp(panelWidth * 0.073, 14, 23)}px serif`;
-        ctx.textAlign = "right";
-        ctx.fillText(stamp, -left, baseline);
-        ctx.textAlign = "left";
-        ctx.fillStyle = "#405750";
-        const bodySize = clamp(panelWidth * 0.053, 14, 17);
-        ctx.font = `${bodySize}px system-ui, sans-serif`;
-        const bodyWidth = cardWidth * 0.84;
-        const breakAt = line.indexOf("，") + 1;
-        if (breakAt && ctx.measureText(line).width > bodyWidth) {
-          const firstLine = baseline + captionHeight * 0.37;
-          ctx.fillText(line.slice(0, breakAt), left, firstLine, bodyWidth);
-          ctx.fillText(line.slice(breakAt), left, firstLine + bodySize * 1.2, bodyWidth);
-        } else ctx.fillText(line, left, baseline + captionHeight * 0.49, bodyWidth);
+      const { style } = focusFace;
+      if (this.focusNeedsPaint) {
+        style.width = `${panelWidth}px`;
+        style.setProperty("--postcard-title", `${clamp(panelWidth * 0.078, 16, 25)}px`);
+        style.setProperty("--postcard-body", `${clamp(panelWidth * 0.053, 14, 17)}px`);
+        this.focusNeedsPaint = false;
       }
-      ctx.restore();
+      if (previousCard !== this.focusMemory || focusLayer.hidden) {
+        const { title, line, stamp } = this.memories[this.focusMemory];
+        this.focusArt.replaceChildren(this.cards[this.focusMemory]);
+        this.focusTitle.textContent = title;
+        this.focusLine.textContent = line;
+        this.focusStamp.textContent = stamp;
+        focusLayer.hidden = false;
+      }
+      const scale = lerp(source.size * 2 / panelWidth, 1, easing);
+      const turn = lerp(source.twist, -0.015, easing);
+      focusLayer.style.backgroundColor = `rgba(3,11,18,${easing * 0.69})`;
+      style.opacity = String(easing);
+      style.transform = `translate(${cx}px,${cy}px) translate(-50%,-50%) rotate(${turn}rad) scale(${scale})`;
     }
 
     drawField(t, cx, cy, radius, beat, scatter) {
@@ -1289,8 +1309,8 @@
 
       ctx.globalCompositeOperation = "source-over";
       const targetRadius = clamp(Math.min(width, height) * 0.052, 18, 39);
-      const aimX = gesture.cameraSpace ? clamp(0.5 + (handX / width - 0.5) * 1.35, 0.04, 0.96) : clamp(x);
-      const aimY = gesture.cameraSpace ? clamp(handY / height - 0.18, 0.08, 0.87) : clamp(y);
+      const aimX = gesture.cameraSpace ? clamp(handX / width, 0.04, 0.96) : clamp(x);
+      const aimY = gesture.cameraSpace ? clamp(handY / height - 0.13, 0.08, 0.87) : clamp(y);
       const directAim = bellTarget && !gesture.cameraSpace;
       const launchX = directAim ? (0.5 + (aimX - 0.5) / 1.35) * width : handX;
       const launchY = directAim ? clamp(aimY + 0.18, 0.04, 0.96) * height : handY;
@@ -1325,7 +1345,7 @@
         const strength = clamp(gesture.strength ?? 0.1);
         const speed = Math.max(310, Math.min(width, height) * (0.95 + strength * 0.92));
         this.projectile = { x: launchX, y: launchY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, radius: this.snowballRadius(strength) };
-        if (bellTarget) this.projectile.aim = { x: aimX, y: aimY, startX: launchX / width, startY: launchY / height, duration: 0.48 };
+        if (bellTarget) this.projectile.aim = { x: aimX, y: aimY, startX: launchX / width, startY: launchY / height, duration: 0.36 };
       }
       if (this.projectile) this.drawProjectile(dt, bellTarget, targetRadius, onBellImpact);
       if (this.bellImpact) this.drawBellImpact(dt, targetRadius);
@@ -2026,7 +2046,7 @@
         if (frequencyPair || (!hasCamera && hasVoice)) {
           const { x, align } = placement(frequencyPair, false);
           const top = frequencyPair?.a.y ?? centerY - baseHeight * 0.22;
-          label(hasVoice ? `频率 ${Math.round(frequency)} 赫兹` : "频率", x, top + fontSize, align);
+          label(hasVoice ? `音高 ${Math.round(frequency)} 赫兹` : "音高", x, top + fontSize, align);
         }
       }
       ctx.restore();

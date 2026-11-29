@@ -243,6 +243,31 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 .stage-frame:fullscreen .stage { height: auto; min-height: 0; flex: 1; border-radius: 0; }
 .stage-frame:fullscreen .studio-home { display: none; }
 .stage canvas, .stage-input { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.postcard-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.postcard-face {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: #e6f6e8;
+  box-shadow: 0 10px 26px #0005;
+  will-change: transform, opacity;
+}
+.stage .postcard-art canvas { position: static; width: 100%; height: auto; }
+.postcard-caption { padding: 0 8% .65em; font-size: var(--postcard-body, 1rem); color: #405750; }
+.postcard-caption-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .3em;
+  font: var(--postcard-title, 1.25rem)/1.16 var(--display-face);
+  color: #284843;
+}
+.postcard-caption-heading span { color: #90613d; }
+.postcard-caption p { margin: .44em 0 0; line-height: 1.22; }
 .stage-input { z-index: 1; cursor: crosshair; touch-action: none; }
 .app[data-mode=music] .stage-input { touch-action: pan-y; }
 .stage-input:focus-visible { outline-offset: -5px; }
@@ -494,6 +519,15 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         </header>
         <section class="stage" id="stage" role="tabpanel" aria-labelledby="tab-music">
           <canvas id="stage-canvas" aria-label="实时手势视听画面"></canvas>
+          <div id="postcard-overlay" class="postcard-overlay" aria-hidden="true" hidden>
+            <div id="postcard-face" class="postcard-face">
+              <div id="postcard-art" class="postcard-art"></div>
+              <div class="postcard-caption">
+                <div class="postcard-caption-heading"><b id="postcard-title"></b><span id="postcard-stamp"></span></div>
+                <p id="postcard-line"></p>
+              </div>
+            </div>
+          </div>
           <div id="stage-input" class="stage-input" role="button" tabindex="0" aria-label="按回车聚合或散开粒子"></div>
           <div class="stage-top">
             <span class="live-pill" id="live-pill" data-state="off"><i></i><span id="live-label">预览模式</span></span>
@@ -567,7 +601,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
             <div class="mode-guide" data-mode-guide="music"><span><b>张掌</b> 散开</span><span><b>握拳</b> 聚合</span><span><b>捏合</b> 查看明信片</span><span><b>移动手掌</b> 旋转</span></div>
             <div class="mode-guide" data-mode-guide="instrument" hidden>
               <div class="instrument-guide" data-instrument-guide="fingers"><span><b>伸指</b> 发声</span><span><b>收回再伸</b> 重弹</span><span><b>多指同时伸出</b> 合奏</span></div>
-              <div class="instrument-guide" data-instrument-guide="glide" hidden><span><b>左手两指</b> 调音量</span><span><b>右手两指</b> 调频率</span><span><b>移动手掌</b> 改变速度读数</span></div>
+              <div class="instrument-guide" data-instrument-guide="glide" hidden><span><b>左手拇指与食指</b> 张开渐响</span><span><b>右手拇指与食指</b> 张开升音</span><span><b>左手合拢</b> 静音</span></div>
             </div>
             <div class="mode-guide" data-mode-guide="video" hidden><span><b>食指</b> 擦雾</span><span><b>握拳</b> 蓄雪</span><span><b>握得越久</b> 雪球越大</span><span><b>张掌</b> 发射</span></div>
           </section>
@@ -613,6 +647,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     [17.62, 0.014, 0.19],
     [24.38, 0.008, 0.11],
   ];
+  const glideScale = [55, 57, 59, 62, 64, 67, 69, 71, 74, 76, 79];
 
   class SoundAudio {
     constructor() {
@@ -629,6 +664,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       this.lastAnalysisAt = 0;
       this.lastVoiceFrequency = 0;
       this.lastVoiceGain = 0;
+      this.glideNote = null;
+      this.glideReleasedAt = -Infinity;
+      this.fingerVoices = new Map();
       window.addEventListener?.('pagehide', () => this.stopMicrophone());
       window.document?.addEventListener('visibilitychange', () => {
         if (window.document.hidden) this.stopMicrophone();
@@ -955,10 +993,35 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     }
 
     fingerNote(midi) {
-      if (this.context?.state !== 'running') return false;
-      const at = this.context.currentTime + 0.006;
-      this.tone(midi, at, 0.43, 0.092, 'triangle', this.bus, 0.005);
-      this.tone(midi + 12, at, 0.18, 0.027, 'sine', this.bus, 0.003);
+      const context = this.context;
+      if (context?.state !== 'running' || !Number.isFinite(midi)) return false;
+      if (!this.fingerWave) {
+        // The fundamental and two quiet overtones form the body of a struck electric piano note.
+        this.fingerWave = context.createPeriodicWave(new Float32Array(5), Float32Array.of(0, 1, 0.18, 0.08, 0.026));
+      }
+      const at = context.currentTime + 0.003;
+      const voice = context.createGain();
+      voice.connect(this.bus);
+      // Shorten the previous note of this pitch so quick repeats stay distinct.
+      this.fingerVoices.get(midi)?.gain.setTargetAtTime(0, at, 0.011);
+      this.fingerVoices.set(midi, voice);
+
+      const body = context.createOscillator();
+      const envelope = context.createGain();
+      body.setPeriodicWave(this.fingerWave);
+      body.frequency.value = midiToHz(midi);
+      envelope.gain.setValueAtTime(0.0001, at);
+      envelope.gain.exponentialRampToValueAtTime(0.142, at + 0.006);
+      envelope.gain.exponentialRampToValueAtTime(0.047, at + 0.077);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, at + 0.36);
+      body.connect(envelope).connect(voice);
+      body.onended = () => {
+        voice.disconnect();
+        if (this.fingerVoices.get(midi) === voice) this.fingerVoices.delete(midi);
+      };
+      this.tone(midi + 12.07, at, 0.105, 0.028, 'sine', voice, 0.005);
+      body.start(at);
+      body.stop(at + 0.372);
       return true;
     }
 
@@ -1013,31 +1076,66 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       noise.stop(at + duration + 0.01);
     }
 
+    createGlideVoice(context) {
+      this.voiceOsc = context.createOscillator();
+      this.voiceOsc.setPeriodicWave(context.createPeriodicWave(
+        new Float32Array(5), Float32Array.of(0, 1, 0.16, 0.085, 0.027),
+      ));
+      this.voiceGain = context.createGain();
+      this.voiceGain.gain.value = 0;
+      const filter = context.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1750;
+      filter.Q.value = -3;
+      this.voiceOsc.connect(filter).connect(this.voiceGain).connect(this.bus);
+      const vibrato = context.createOscillator();
+      vibrato.frequency.value = 4.8;
+      const depth = context.createGain();
+      depth.gain.value = 4;
+      vibrato.connect(depth).connect(this.voiceOsc.detune);
+      vibrato.start();
+      this.voiceOsc.start();
+    }
+
     voice({ midi, volume, active }) {
       const context = this.context;
-      if (context?.state !== 'running' || (!active && !this.voiceGain)) return;
-      if (!this.voiceGain) {
-        this.voiceOsc = context.createOscillator();
-        this.voiceOsc.type = 'triangle';
-        this.voiceGain = context.createGain();
-        this.voiceGain.gain.value = 0;
-        const filter = context.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.value = 2300;
-        this.voiceOsc.connect(filter).connect(this.voiceGain).connect(this.bus);
-        this.voiceOsc.start();
-      }
-      const frequency = midiToHz(clamp(Number.isFinite(midi) ? midi : 60, 35, 92));
-      const gain = active ? clamp(Number(volume) || 0, 0, 1) * 0.24 : 0;
+      if (context?.state !== 'running') return 0;
       const now = context.currentTime;
+      if (!active) {
+        if (this.lastVoiceGain !== 0) {
+          this.voiceGain.gain.setTargetAtTime(0, now, 0.032);
+          this.lastVoiceGain = 0;
+        }
+        if (this.glideNote !== null) {
+          this.glideNote = null;
+          this.glideReleasedAt = now;
+        }
+        return 0;
+      }
+      if (!this.voiceGain) this.createGlideVoice(context);
+
+      const pitch = clamp(Number.isFinite(midi) ? midi : 67, glideScale[0], glideScale[glideScale.length - 1]);
+      const starting = this.glideNote === null;
+      const nearest = glideScale.reduce((closest, note) => Math.abs(note - pitch) < Math.abs(closest - pitch) ? note : closest);
+      // Hysteresis keeps small tracking movements near a note boundary from flipping between two pitches.
+      if (starting || Math.abs(pitch - nearest) + 0.45 < Math.abs(pitch - this.glideNote)) this.glideNote = nearest;
+      const bend = clamp((pitch - this.glideNote) * 0.25, -0.22, 0.22);
+      const frequency = midiToHz(this.glideNote + bend);
       if (Math.abs(this.lastVoiceFrequency - frequency) > 0.15) {
-        this.voiceOsc.frequency.setTargetAtTime(frequency, now, 0.017);
+        if (starting && now - this.glideReleasedAt > 0.15) {
+          this.voiceOsc.frequency.cancelScheduledValues(now);
+          this.voiceOsc.frequency.setValueAtTime(frequency, now);
+        } else {
+          this.voiceOsc.frequency.setTargetAtTime(frequency, now, 0.039);
+        }
         this.lastVoiceFrequency = frequency;
       }
+      const gain = clamp(Number(volume) || 0, 0, 1) * (0.23 - (this.glideNote - 55) * 0.002);
       if (Math.abs(this.lastVoiceGain - gain) > 0.001 || (gain === 0 && this.lastVoiceGain !== 0)) {
-        this.voiceGain.gain.setTargetAtTime(gain, now, gain < this.lastVoiceGain ? 0.026 : 0.014);
+        this.voiceGain.gain.setTargetAtTime(gain, now, gain < this.lastVoiceGain ? 0.038 : 0.023);
         this.lastVoiceGain = gain;
       }
+      return frequency;
     }
 
     analyze() {
@@ -1452,6 +1550,27 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     return card;
   }
 
+  function lightMemoryCards(cards) {
+    const padding = 45;
+    const shadow = document.createElement("canvas");
+    shadow.width = cards[0].width + padding * 2;
+    shadow.height = cards[0].height + padding * 2;
+    const ctx = shadow.getContext("2d");
+    ctx.shadowColor = "rgba(231,225,180,.36)";
+    ctx.shadowBlur = 35;
+    ctx.fillStyle = "#e6f6e8";
+    ctx.fillRect(padding, padding, cards[0].width, cards[0].height);
+    return cards.map((card) => {
+      const lit = document.createElement("canvas");
+      lit.width = shadow.width;
+      lit.height = shadow.height;
+      const surface = lit.getContext("2d");
+      surface.drawImage(shadow, 0, 0);
+      surface.drawImage(card, padding, padding);
+      return lit;
+    });
+  }
+
   function frostMask() {
     const sprite = document.createElement("canvas");
     sprite.width = sprite.height = 128;
@@ -1679,10 +1798,18 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       this.previewHands = null;
       this.memories = christmasPost;
       this.cards = christmasPost.map((_, index) => memoryCard(109 + index * 67, index));
+      this.litCards = lightMemoryCards(this.cards);
       this.memoryCount = this.cards.length;
       this.projectedCards = [];
       this.focusMemory = null;
       this.focusProgress = 0;
+      this.focusArt = document.getElementById("postcard-art");
+      this.focusLayer = this.focusArt?.replaceChildren ? document.getElementById("postcard-overlay") : null;
+      this.focusFace = document.getElementById("postcard-face");
+      this.focusTitle = document.getElementById("postcard-title");
+      this.focusStamp = document.getElementById("postcard-stamp");
+      this.focusLine = document.getElementById("postcard-line");
+      this.focusNeedsPaint = true;
       this.wipes = [];
       this.projectile = null;
       this.motionTime = 0;
@@ -1744,6 +1871,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       this.musicBackdrop = null;
       this.nebulaMist = null;
       this.spreadTrailsReady = false;
+      this.projectedCards = [];
+      this.focusNeedsPaint = true;
     }
 
     draw(options) {
@@ -1758,6 +1887,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       if (mode !== this.mode) {
         this.focusMemory = null;
         this.focusProgress = 0;
+        if (this.focusLayer) this.focusLayer.hidden = true;
         this.projectedCards = [];
         this.spreadTrailsReady = false;
         this.musicHit = 0;
@@ -1773,21 +1903,25 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       this.mode = mode;
       this.snowRevision = snowReset;
       this.snowMirror = mirrorCamera;
-      this.motionTime += dt * (options.reduceMotion ? 0.3 : 1);
+      const reading = this.focusLayer && mode === "music" && (Number.isInteger(memory) || this.focusProgress > 0);
+      const holdStage = reading && this.projectedCards.length > 0;
+      if (!holdStage) this.motionTime += dt * (options.reduceMotion ? 0.3 : 1);
       const motion = this.motionTime + (Number.isFinite(time) && time < 0.09 ? time * 0.4 : 0);
       this.beat = Math.max(
         this.beat * Math.exp(-dt * 5.8),
         clamp(Number(audio.hit) || 0) * (0.8 + clamp(audio.bass ?? 0) * 0.2),
       );
       const turn = gesture.active ? (clamp(gesture.x ?? 0.5) - 0.5) * 3.3 : 0;
-      this.yaw = approach(this.yaw, turn, dt, 4.5);
+      if (!holdStage) this.yaw = approach(this.yaw, turn, dt, 4.5);
 
       const { ctx, width, height, ratio } = this;
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
-      ctx.fillStyle = "#080d10";
-      ctx.fillRect(0, 0, width, height);
+      if (!holdStage) {
+        ctx.fillStyle = "#080d10";
+        ctx.fillRect(0, 0, width, height);
+      }
 
       if (mode === "video") {
         this.videoScene({ t: motion, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera,
@@ -1797,10 +1931,12 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       } else {
         this.discoveredMemories = options.discoveredMemories;
         this.hoveredMemory = memoryCursor?.index;
-        this.updateMusicSpread(Boolean(options.scattered), dt, options.reduceMotion);
-        this.musicScene(motion, audio, gesture, charge, burst, intensity, dt, options.reduceMotion);
+        if (!holdStage) {
+          this.updateMusicSpread(Boolean(options.scattered), dt, options.reduceMotion);
+          this.musicScene(motion, audio, gesture, charge, burst, intensity, dt, options.reduceMotion);
+        }
         this.drawMemory(memory, dt, options.reduceMotion);
-        if (memoryCursor && this.focusProgress < 0.22) {
+        if (memoryCursor && !reading && this.focusProgress < 0.22) {
           const color = memoryCursor.hot ? "#ffe8aa" : "#b8ffda";
           this.handMark(clamp(memoryCursor.x) * width, clamp(memoryCursor.y) * height, color, memoryCursor.hot ? 1 : 0.72, memoryCursor.hot ? 14 : 10);
         }
@@ -2056,9 +2192,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
           const w = p.size * 2;
           const cardH = w * 0.8;
           ctx.globalAlpha = 0.70 + (p.depth > 0 ? 0.23 : 0);
-          ctx.shadowColor = "rgba(231,225,180,.36)";
-          ctx.shadowBlur = p.size * 0.5;
-          ctx.drawImage(this.cards[p.memory], -w / 2, -cardH / 2, w, cardH);
+          const padding = w / 6;
+          ctx.drawImage(this.litCards[p.memory], -w / 2 - padding, -cardH / 2 - padding, w + padding * 2, cardH + padding * 2);
           if (this.hoveredMemory === p.memory) {
             ctx.globalAlpha = 1;
             ctx.lineWidth = 2; ctx.strokeStyle = "#ffe5a3";
@@ -2093,7 +2228,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       const reach = Math.min(66, Math.min(this.width, this.height) * 0.105);
       let nearest = null;
       let distance = Infinity;
-      for (const card of this.projectedCards.slice().reverse()) {
+      for (let index = this.projectedCards.length - 1; index >= 0; index -= 1) {
+        const card = this.projectedCards[index];
         if (card.x + card.size < 0 || card.x - card.size > this.width || card.y + card.size < 0 || card.y - card.size > this.height) continue;
         const dx = px - card.x;
         const dy = py - card.y;
@@ -2110,65 +2246,47 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     }
 
     drawMemory(selection, dt, reduced) {
-      const { ctx, width, height } = this;
+      const { focusLayer, focusFace, width, height } = this;
+      if (!focusLayer) return;
       const requested = Number.isInteger(selection) && selection >= 0 && selection < this.cards.length ? selection : null;
-      if (requested !== null && this.focusMemory !== requested) {
-        this.focusMemory = requested;
-        this.focusProgress = 0;
-      }
-      this.focusProgress = reduced ? Number(requested !== null) : approach(this.focusProgress, Number(requested !== null), dt, requested === null ? 12 : 10);
-      if (this.focusProgress <= 0.006) {
-        if (requested === null) this.focusMemory = null;
+      const previousCard = this.focusMemory;
+      const previousProgress = this.focusProgress;
+      if (requested !== null && this.focusMemory !== requested) this.focusMemory = requested;
+      this.focusProgress = reduced ? Number(requested !== null)
+        : clamp(this.focusProgress + (requested === null ? -dt / 0.11 : dt / 0.135));
+      if (this.focusProgress <= 0) {
+        this.focusMemory = null;
+        if (!focusLayer.hidden) focusLayer.hidden = true;
         return;
       }
+      if (!this.focusNeedsPaint && !focusLayer.hidden
+        && previousCard === this.focusMemory && previousProgress === this.focusProgress) return;
       const source = this.projectedCards.find((card) => card.memory === this.focusMemory);
       if (!source) return;
-      const easing = this.focusProgress * (2 - this.focusProgress);
+      const easing = 1 - (1 - this.focusProgress) ** 3;
       const cx = lerp(source.x, width / 2, easing);
       const cy = lerp(source.y, height * 0.51, easing);
       const panelWidth = Math.min(width * 0.82, height * 0.68, 350);
-      const cardWidth = lerp(source.size * 2, panelWidth, easing);
-      const cardHeight = cardWidth * 0.8;
-      const captionHeight = clamp(panelWidth * 0.23, 53, 73) * easing;
-      ctx.save();
-      ctx.globalAlpha = this.focusProgress;
-      ctx.fillStyle = "rgba(3,11,18,.69)";
-      ctx.fillRect(0, 0, width, height);
-      halo(ctx, cx, cy, cardWidth * 1.05, "rgba(94,147,145,.25)");
-      ctx.translate(cx, cy);
-      ctx.rotate(lerp(source.twist, -0.015, easing));
-      ctx.shadowColor = "rgba(21,49,35,0.75)";
-      ctx.shadowBlur = 21;
-      const top = -(cardHeight + captionHeight) / 2;
-      ctx.fillStyle = "#e6f6e8";
-      ctx.fillRect(-cardWidth / 2, top, cardWidth, cardHeight + captionHeight);
-      ctx.shadowBlur = 0;
-      ctx.drawImage(this.cards[this.focusMemory], -cardWidth / 2, top, cardWidth, cardHeight);
-      if (easing > 0.55) {
-        const { title, line, stamp } = this.memories[this.focusMemory];
-        const left = -cardWidth * 0.42;
-        const baseline = top + cardHeight + captionHeight * 0.16;
-        ctx.globalAlpha *= (easing - 0.55) / 0.45;
-        ctx.fillStyle = "#284843";
-        ctx.font = `600 ${clamp(panelWidth * 0.078, 16, 25)}px "Songti SC", "Noto Serif CJK SC", serif`;
-        ctx.fillText(title, left, baseline);
-        ctx.fillStyle = "#90613d";
-        ctx.font = `${clamp(panelWidth * 0.073, 14, 23)}px serif`;
-        ctx.textAlign = "right";
-        ctx.fillText(stamp, -left, baseline);
-        ctx.textAlign = "left";
-        ctx.fillStyle = "#405750";
-        const bodySize = clamp(panelWidth * 0.053, 14, 17);
-        ctx.font = `${bodySize}px system-ui, sans-serif`;
-        const bodyWidth = cardWidth * 0.84;
-        const breakAt = line.indexOf("，") + 1;
-        if (breakAt && ctx.measureText(line).width > bodyWidth) {
-          const firstLine = baseline + captionHeight * 0.37;
-          ctx.fillText(line.slice(0, breakAt), left, firstLine, bodyWidth);
-          ctx.fillText(line.slice(breakAt), left, firstLine + bodySize * 1.2, bodyWidth);
-        } else ctx.fillText(line, left, baseline + captionHeight * 0.49, bodyWidth);
+      const { style } = focusFace;
+      if (this.focusNeedsPaint) {
+        style.width = `${panelWidth}px`;
+        style.setProperty("--postcard-title", `${clamp(panelWidth * 0.078, 16, 25)}px`);
+        style.setProperty("--postcard-body", `${clamp(panelWidth * 0.053, 14, 17)}px`);
+        this.focusNeedsPaint = false;
       }
-      ctx.restore();
+      if (previousCard !== this.focusMemory || focusLayer.hidden) {
+        const { title, line, stamp } = this.memories[this.focusMemory];
+        this.focusArt.replaceChildren(this.cards[this.focusMemory]);
+        this.focusTitle.textContent = title;
+        this.focusLine.textContent = line;
+        this.focusStamp.textContent = stamp;
+        focusLayer.hidden = false;
+      }
+      const scale = lerp(source.size * 2 / panelWidth, 1, easing);
+      const turn = lerp(source.twist, -0.015, easing);
+      focusLayer.style.backgroundColor = `rgba(3,11,18,${easing * 0.69})`;
+      style.opacity = String(easing);
+      style.transform = `translate(${cx}px,${cy}px) translate(-50%,-50%) rotate(${turn}rad) scale(${scale})`;
     }
 
     drawField(t, cx, cy, radius, beat, scatter) {
@@ -2398,8 +2516,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 
       ctx.globalCompositeOperation = "source-over";
       const targetRadius = clamp(Math.min(width, height) * 0.052, 18, 39);
-      const aimX = gesture.cameraSpace ? clamp(0.5 + (handX / width - 0.5) * 1.35, 0.04, 0.96) : clamp(x);
-      const aimY = gesture.cameraSpace ? clamp(handY / height - 0.18, 0.08, 0.87) : clamp(y);
+      const aimX = gesture.cameraSpace ? clamp(handX / width, 0.04, 0.96) : clamp(x);
+      const aimY = gesture.cameraSpace ? clamp(handY / height - 0.13, 0.08, 0.87) : clamp(y);
       const directAim = bellTarget && !gesture.cameraSpace;
       const launchX = directAim ? (0.5 + (aimX - 0.5) / 1.35) * width : handX;
       const launchY = directAim ? clamp(aimY + 0.18, 0.04, 0.96) * height : handY;
@@ -2434,7 +2552,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         const strength = clamp(gesture.strength ?? 0.1);
         const speed = Math.max(310, Math.min(width, height) * (0.95 + strength * 0.92));
         this.projectile = { x: launchX, y: launchY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, radius: this.snowballRadius(strength) };
-        if (bellTarget) this.projectile.aim = { x: aimX, y: aimY, startX: launchX / width, startY: launchY / height, duration: 0.48 };
+        if (bellTarget) this.projectile.aim = { x: aimX, y: aimY, startX: launchX / width, startY: launchY / height, duration: 0.36 };
       }
       if (this.projectile) this.drawProjectile(dt, bellTarget, targetRadius, onBellImpact);
       if (this.bellImpact) this.drawBellImpact(dt, targetRadius);
@@ -3135,7 +3253,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         if (frequencyPair || (!hasCamera && hasVoice)) {
           const { x, align } = placement(frequencyPair, false);
           const top = frequencyPair?.a.y ?? centerY - baseHeight * 0.22;
-          label(hasVoice ? `频率 ${Math.round(frequency)} 赫兹` : "频率", x, top + fontSize, align);
+          label(hasVoice ? `音高 ${Math.round(frequency)} 赫兹` : "音高", x, top + fontSize, align);
         }
       }
       ctx.restore();
@@ -3203,7 +3321,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     );
   }
 
-  function settleFingers(track, reaches, timestamp) {
+  function settleFingers(track, reaches, timestamp, tracked) {
     for (let finger = 0; finger < reaches.length; finger += 1) {
       const bit = 1 << finger;
       const raised = reaches[finger] > (track.fingerMask & bit ? -0.28 : 0);
@@ -3211,10 +3329,12 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         track.fingerCandidates ^= bit;
         track.fingerChangedAt[finger] = timestamp;
       }
-      // A clearly folded finger can release in one frame; extensions and marginal changes still settle.
-      if (reaches[finger] < -1) {
+      // A decisive movement on a tracked hand can play or release a note on the same frame.
+      if (reaches[finger] < -0.85) {
         track.fingerMask &= ~bit;
-      } else if (timestamp - track.fingerChangedAt[finger] >= 35) {
+      } else if (tracked && reaches[finger] >= 0.8) {
+        track.fingerMask |= bit;
+      } else if (timestamp - track.fingerChangedAt[finger] >= 27) {
         if (raised) track.fingerMask |= bit;
         else track.fingerMask &= ~bit;
       }
@@ -3310,6 +3430,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       this.lastFrame = -Infinity;
       this.lastVideoTime = -1;
       this.lastResult = empty;
+      this.inferenceCost = 0;
     }
 
     notify(state, message) {
@@ -3559,11 +3680,14 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         }
         return this.lastResult;
       }
-      if (timestamp - this.lastFrame < 1000 / 24) return this.lastResult;
+      // Sample each new 30 fps camera frame when inference fits comfortably in the frame budget.
+      if (timestamp - this.lastFrame < Math.max(31, this.inferenceCost / 0.45)) return this.lastResult;
       this.lastFrame = timestamp;
       this.lastVideoTime = this.video.currentTime;
       try {
+        const started = window.performance?.now();
         const result = this.detector.detectForVideo(this.video, timestamp);
+        if (started !== undefined) this.inferenceCost += (window.performance.now() - started - this.inferenceCost) * 0.2;
         return this.trackHands(result, timestamp);
       } catch {
         if (this.delegate === 'GPU') {
@@ -3603,20 +3727,26 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
           contact: -1, pendingContact: -1, contactSince: timestamp,
           fingerMask: 0, fingerCandidates: 0, fingerChangedAt: new Float64Array(5),
         };
-        const amount = 1 - Math.exp(-(timestamp - track.lastSeen) / 62);
-        for (const property of ['x', 'y', 'indexX', 'indexY', 'pinchX', 'pinchY', 'pinch']) track[property] += (hand[property] - track[property]) * amount;
+        const elapsed = timestamp - track.lastSeen;
+        const palmTravel = Math.hypot(hand.x - track.x, hand.y - track.y);
+        const tipTravel = Math.hypot(hand.pinchX - track.pinchX, hand.pinchY - track.pinchY);
+        const palmAmount = 1 - Math.exp(-elapsed / (37 - 18 * clamp(palmTravel / 0.12)));
+        const tipAmount = 1 - Math.exp(-elapsed / (31 - 15 * clamp(tipTravel / 0.085)));
+        for (const property of ['x', 'y']) track[property] += (hand[property] - track[property]) * palmAmount;
+        for (const property of ['indexX', 'indexY', 'pinchX', 'pinchY']) track[property] += (hand[property] - track[property]) * tipAmount;
+        track.pinch += (hand.pinch - track.pinch) * (1 - Math.exp(-elapsed / 38));
         track.side = hand.side;
         track.lastSeen = timestamp;
         track.landmarks = hand.landmarks;
-        settleFingers(track, hand.reaches, timestamp);
+        settleFingers(track, hand.reaches, timestamp, matchIndex >= 0);
 
         let poseChanged = false;
         if (track.candidate !== hand.pose) { track.candidate = hand.pose; track.poseSince = timestamp; }
         if (timestamp - track.poseSince >= 52 && track.pose !== hand.pose) { track.pose = hand.pose; poseChanged = true; }
 
-        const pinchCandidate = hand.pose !== 'fist' && hand.thumbDistance < (track.pinched ? 0.43 : 0.30);
+        const pinchCandidate = hand.pose !== 'fist' && hand.thumbDistance < (track.pinched ? 0.43 : 0.31);
         track.pinchCandidateSince = pinchCandidate ? track.pinchCandidateSince ?? timestamp : null;
-        const pinched = pinchCandidate && (track.pinched || timestamp - track.pinchCandidateSince >= 40);
+        const pinched = pinchCandidate && (track.pinched || hand.thumbDistance < 0.21 || timestamp - track.pinchCandidateSince >= 27);
         const newPinch = pinched && !track.pinched;
         track.pinched = pinched;
 
@@ -3642,6 +3772,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         trackId: track.id, side: track.side, x: track.x, y: track.y, indexX: track.indexX, indexY: track.indexY,
         pinchX: track.pinchX, pinchY: track.pinchY, pinched: track.pinched,
         pinch: track.pinch, open: track.pose === 'open', fist: track.pose === 'fist', point: track.pose === 'point',
+        poseCandidate: track.candidate,
         landmarks: track.landmarks, fingerMask: track.fingerMask,
       }));
       this.lastResult = { ...empty, ...hands[0], hands, active: true };
@@ -3668,7 +3799,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value));
   const modes = {
     music: { hint: '点击粒子试散开 · 点击明信片看细节', live: '张掌散开 · 捏合查看明信片', surface: '按回车聚合或散开粒子' },
-    instrument: { hint: '按住画面，左右调音量、上下调频率', live: '左手指距调音量 · 右手指距调频率', surface: '按住回车演奏，A S D F 打鼓' },
+    instrument: { hint: '按住画面，左右调音量、上下调音高', live: '左手合拢静音 · 右手张开升高音', surface: '按住回车演奏，A S D F 打鼓' },
     video: { hint: '移动鼠标擦雾 · 按住蓄雪，松开发射', live: '食指擦雾 · 握拳蓄雪 · 张掌发射', surface: '按住回车蓄雪，松开发射' },
   };
   const fingerHints = { hint: '点琴键或按数字键 1–5 试弹', live: '伸出手指发声 · 多指可以合奏', surface: '按回车试音，数字键 1 到 5 弹奏' };
@@ -3758,10 +3889,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   let snowReset = 0;
   let bellHits = null;
   let bellInFlight = false;
-  let bellFist = null;
+  let snowGrip = null;
   let charge = 0;
-  let chargeStart = null;
-  let chargeLastFist = -Infinity;
   let burst = 0;
   let launch = null;
   let launchId = 0;
@@ -3846,19 +3975,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     recordButton.hidden = mode !== 'instrument';
     photoButton.hidden = mode !== 'video';
     photoButton.disabled = stage.dataset.camera !== 'on';
-    if (memoryButton) {
-      memoryButton.hidden = mode !== 'music';
-      memoryButton.setAttribute('aria-pressed', String(memory !== null));
-      const label = memoryButton.querySelector('span');
-      if (label) label.textContent = memory === null ? '查看明信片' : '关闭明信片';
-      memoryNavigation.hidden = mode !== 'music' || memory === null;
-      const total = renderer.memoryCount;
-      memoryCount.hidden = !total || (!scattered && !discoveredMemories.size);
-      if (!memoryCount.hidden) {
-        memoryCount.textContent = discoveredMemories.size === total
-          ? `已集齐 ${total}/${total}` : `已发现 ${discoveredMemories.size}/${total}`;
-      }
-    }
+    updateMemoryControls();
     for (const [button, active] of [[snowButton, snowEnabled], [frostButton, frostEnabled], [mirrorButton, mirrorCamera]]) {
       if (!button) continue;
       button.hidden = mode !== 'video';
@@ -4119,7 +4236,22 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     burst = 0.88;
     spreadButton.dataset.state = scattered ? 'open' : 'closed';
     spreadButton.querySelector('span').textContent = scattered ? '聚合' : '散开';
-    updateControls();
+    updateMemoryControls();
+  }
+
+  function updateMemoryControls() {
+    if (!memoryButton) return;
+    memoryButton.hidden = mode !== 'music';
+    memoryButton.setAttribute('aria-pressed', String(memory !== null));
+    const label = memoryButton.querySelector('span');
+    if (label) label.textContent = memory === null ? '查看明信片' : '关闭明信片';
+    memoryNavigation.hidden = mode !== 'music' || memory === null;
+    const total = renderer.memoryCount;
+    memoryCount.hidden = !total || (!scattered && !discoveredMemories.size);
+    if (!memoryCount.hidden) {
+      memoryCount.textContent = discoveredMemories.size === total
+        ? `已集齐 ${total}/${total}` : `已发现 ${discoveredMemories.size}/${total}`;
+    }
   }
 
   function setMemory(index, source = null) {
@@ -4137,7 +4269,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       pinchTarget = null;
       if (document.activeElement === previousCard || document.activeElement === followingCard) memoryButton.focus({ preventScroll: true });
     }
-    updateControls();
+    nextPaint = 0;
+    updateMemoryControls();
   }
 
   function nextMemory(direction = 1, preferUnread = false) {
@@ -4159,10 +4292,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 
   function resetSnow() {
     bellInFlight = false;
-    bellFist = null;
-    charge = 0;
-    chargeStart = null;
-    chargeLastFist = -Infinity;
+    clearSnowCharge();
     burst = 0;
     launch = null;
     snowReset++;
@@ -4199,20 +4329,51 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     }
   }
 
-  function fire(origin) {
+  function clearSnowCharge() {
+    snowGrip = null;
+    charge = 0;
+  }
+
+  function fire(origin, now = performance.now()) {
     if (charge < 0.025 || bellInFlight || bellHits === bellTargets.length) return;
-    if (bellTargets[bellHits]) {
-      if (origin.cameraSpace && bellFist) origin = bellFist;
-      bellInFlight = true;
-    }
-    bellFist = null;
-    const moving = performance.now() - origin.vectorAt < 425;
+    bellInFlight = Boolean(bellTargets[bellHits]);
+    const moving = now - origin.vectorAt < 260;
     launch = { x: origin.x, y: origin.y, dx: moving ? origin.dx : 0, dy: moving ? origin.dy : 0,
       cameraSpace: Boolean(origin.cameraSpace), id: ++launchId, strength: charge, active: true, pinch: 0.2 };
     burst = 1;
-    charge = 0;
-    chargeStart = null;
-    chargeLastFist = -Infinity;
+    clearSnowCharge();
+  }
+
+  function trackSnowGrip(frame, now) {
+    if (snowGrip && now - snowGrip.at > 420) clearSnowCharge();
+    const hand = snowGrip && snowGrip.trackId !== frame.trackId
+      ? frame.hands.find((item) => item.trackId === snowGrip.trackId)
+      : frame.active ? frame : null;
+
+    if (frame.fresh && hand) {
+      const pose = hand.poseCandidate ?? (hand.fist ? 'fist' : hand.open ? 'open' : 'idle');
+      if (pose === 'fist') {
+        snowGrip ??= { trackId: hand.trackId, since: now, x: hand.x, y: hand.y,
+          dx: 0, dy: 0, vectorAt: -Infinity, openSince: null, confirmed: false, cameraSpace: true, active: true };
+        const dx = hand.x - snowGrip.x;
+        const dy = hand.y - snowGrip.y;
+        if (Math.hypot(dx, dy) > 0.008) Object.assign(snowGrip, { dx, dy, vectorAt: now });
+        Object.assign(snowGrip, { x: hand.x, y: hand.y, at: now, openSince: null });
+        snowGrip.confirmed ||= hand.fist || now - snowGrip.since >= 26;
+        charge = snowGrip.confirmed ? clamp((now - snowGrip.since) / 1300 + 0.09) : 0;
+      } else if (snowGrip?.confirmed && pose === 'open') {
+        // Opening the fingers can shift the observed palm. Launch from the last fist position.
+        snowGrip.openSince ??= now;
+        if (hand.open || now - snowGrip.openSince >= 26) fire(snowGrip, now);
+      } else if (snowGrip) {
+        snowGrip.openSince = null;
+        if (!snowGrip.confirmed) clearSnowCharge();
+      }
+    } else if (frame.fresh && snowGrip) {
+      snowGrip.openSince = null;
+    }
+
+    return snowGrip ?? (hand && { ...hand, cameraSpace: true, active: true });
   }
 
   function playFingers(left, right, now, speed) {
@@ -4249,13 +4410,14 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       ?? (screenLeft === right ? screenRight : screenLeft);
     if (instrumentMode === 'fingers') return playFingers(left, right, now, motion.speed);
     const active = Boolean(pointer.down || (left && right && !left.fist && !right.fist));
-    const volume = !active ? 0 : pointer.down ? pointer.x : Math.pow(clamp((left.pinch - 0.025) / 0.89), 1.15);
-    const frequency = !active ? 0 : 155 * 2 ** (3 * (pointer.down ? 1 - pointer.y : right.pinch));
-    const midi = frequency ? 69 + 12 * Math.log2(frequency / 440) : 60;
+    const opening = !active ? 0 : pointer.down ? pointer.x : clamp((left.pinch - 0.08) / 0.64);
+    const volume = opening ** 1.35;
+    const pitch = !active ? 0 : pointer.down ? 1 - pointer.y : clamp((right.pinch - 0.04) / 0.8);
+    const midi = 55 + 24 * pitch;
     const speed = pointer.down
       ? clamp(Math.hypot(pointer.dx, pointer.dy) * 18) * Math.exp(-(performance.now() - pointer.vectorAt) / 230)
       : motion.speed;
-    audio.voice({ midi, volume, active });
+    const frequency = audio.voice({ midi, volume, active }) ?? 0;
     return { instrumentMode: 'glide', volume, frequency, speed, volumeHand: left, frequencyHand: right };
   }
 
@@ -4263,10 +4425,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     pointer.down = false;
     pointer.active = false;
     pointer.treeTap = null;
-    charge = 0;
-    chargeStart = null;
-    chargeLastFist = -Infinity;
-    bellFist = null;
+    clearSnowCharge();
     if (mode === 'instrument' && instrumentMode === 'glide') {
       audio.voice({ midi: 60, volume: 0, active: false });
     }
@@ -4335,13 +4494,21 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         memoryCursor.hot = Number.isInteger(hit);
         memoryCursor.index = hit;
         if (cameraHand.pinched && memoryCursor.hot && memory === null) {
-          if (pinchTarget !== hit) { pinchTarget = hit; pinchTargetSince = now; }
-          if (cameraHand.newPinch || (cameraHand.fresh && now - pinchTargetSince >= 150)) setMemory(hit, 'camera');
-        } else pinchTarget = null;
+          if (cameraHand.newPinch || (cameraHand.fresh && pinchTarget === hit && now - pinchTargetSince >= 24)) {
+            lastMemoryHold = now;
+            setMemory(hit, 'camera');
+          } else if (cameraHand.fresh && pinchTarget !== hit) {
+            pinchTarget = hit;
+            pinchTargetSince = now;
+          }
+        } else if (cameraHand.fresh || !cameraHand.active) pinchTarget = null;
       } else pinchTarget = null;
       if (memorySource === 'camera') {
         if (cameraHand.pinched && cameraHand.fresh) lastMemoryHold = now;
-        else if (!cameraHand.pinched && now - lastMemoryHold > 220) setMemory(null);
+        else if (!cameraHand.pinched) {
+          const released = cameraHand.active && cameraHand.fresh && cameraHand.pinch > 0.32;
+          if (released || now - lastMemoryHold > 220) setMemory(null);
+        }
       }
       if (memory !== null) hint = memorySource === 'camera' ? '松开指尖返回' : '点击画面或按退出键返回 · 左右键翻看';
       else if (cameraHand.active && cameraHand.pinched) hint = '保持捏合，移到一张明信片上';
@@ -4350,32 +4517,19 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         hint = cameraState === 'ready' ? `捏住${target} · 握拳收回星云` : `点击${target} · 点击空处收回星云`;
       }
     } else if (mode === 'video') {
-      if (cameraHand.active) control = { ...cameraHand, cameraSpace: true };
       if (bellInFlight || bellHits === bellTargets.length) {
-        charge = 0;
-        chargeStart = null;
+        clearSnowCharge();
       } else if (pointer.down) {
         charge = clamp((now - pointer.since) / 1300 + 0.09);
         control = pointer;
-      } else if (cameraHand.fist) {
-        chargeStart = chargeStart ?? now;
-        chargeLastFist = now;
-        charge = clamp((now - chargeStart) / 1300 + 0.09);
-        if (bellHits !== null) bellFist = { ...motion };
-      } else if (cameraHand.open && chargeStart !== null && now - chargeLastFist < 750) {
-        fire(motion);
-      } else if (chargeStart !== null && now - chargeLastFist >= 750) {
-        chargeStart = null;
-        charge = 0;
-        bellFist = null;
-      } else if (bellFist && chargeStart !== null) {
-        control = { ...bellFist, active: true };
+      } else {
+        control = trackSnowGrip(cameraHand, now) ?? pointer;
       }
-      if (frostEnabled && bellHits === null && !pointer.down) {
+      if (frostEnabled && bellHits === null && !pointer.down && !snowGrip) {
         if (cameraHand.point) frostClear = { x: cameraHand.indexX, y: cameraHand.indexY, cameraSpace: true };
         else if (!cameraHand.active && pointer.active) frostClear = pointer;
       }
-      if (launch && (burst > 0.7 || (bellInFlight && renderer.lastLaunchId !== launch.id))) control = launch;
+      if (launch && renderer.lastLaunchId !== launch.id) control = launch;
       if (bellHits === bellTargets.length) hint = '三只铃铛都响了 · 选择「再玩一轮」可重新挑战';
       else if (bellInFlight) hint = '雪球飞出';
       else if (bellHits !== null) hint = cameraState === 'ready' && !pointer.down
@@ -4406,7 +4560,11 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     }
     if (heroVisible) updateHolidayPulse(metrics, now, dt);
     burst = Math.max(0, burst - dt * 2.9);
-    if (burst === 0 && !bellInFlight) launch = null;
+    if (burst === 0 && launch && renderer.lastLaunchId === launch.id) launch = null;
+    if (mode === 'instrument' && instrumentMode === 'fingers') {
+      fingerKeys.forEach((key, finger) => key.classList.toggle('flash', now < keyFlashUntil[finger]
+        || instrumentMetrics.fingers.some((item) => item.finger === finger && item.active)));
+    }
     if (now - lastUI > 54) {
       if (gestureStatus.textContent !== hint) gestureStatus.textContent = hint;
       if (cameraState === 'ready') {
@@ -4419,10 +4577,6 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         bar.style.setProperty('--level', `${3 + volume * 13}px`);
         bar.style.setProperty('--bright', `${0.31 + volume * 0.69}`);
       });
-      if (mode === 'instrument' && instrumentMode === 'fingers') {
-        fingerKeys.forEach((key, finger) => key.classList.toggle('flash', now < keyFlashUntil[finger]
-          || instrumentMetrics.fingers.some((item) => item.finger === finger && item.active)));
-      }
       lastUI = now;
     }
   }
@@ -4603,8 +4757,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     }
     surface.setPointerCapture(event.pointerId);
     Object.assign(pointer, { down: true, owner: event.pointerId, since: performance.now(), dx: 0, dy: 0, vectorAt: -Infinity });
-    chargeStart = null;
-    charge = 0;
+    clearSnowCharge();
     if (mode === 'instrument') startSound();
   });
   surface.addEventListener('pointerleave', (event) => {
@@ -4650,8 +4803,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     const useAim = mode === 'video' && Boolean(bellTargets[bellHits]);
     pointer.owner = event.key;
     Object.assign(pointer, { active: true, down: true, x: useAim ? pointer.x : 0.5, y: useAim ? pointer.y : 0.55, dx: 0, dy: 0, since: performance.now(), vectorAt: -Infinity });
-    chargeStart = null;
-    charge = 0;
+    clearSnowCharge();
     if (mode === 'instrument') startSound();
   });
   surface.addEventListener('keyup', (event) => {

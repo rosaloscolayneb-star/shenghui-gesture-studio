@@ -41,7 +41,7 @@
     );
   }
 
-  function settleFingers(track, reaches, timestamp) {
+  function settleFingers(track, reaches, timestamp, tracked) {
     for (let finger = 0; finger < reaches.length; finger += 1) {
       const bit = 1 << finger;
       const raised = reaches[finger] > (track.fingerMask & bit ? -0.28 : 0);
@@ -49,10 +49,12 @@
         track.fingerCandidates ^= bit;
         track.fingerChangedAt[finger] = timestamp;
       }
-      // A clearly folded finger can release in one frame; extensions and marginal changes still settle.
-      if (reaches[finger] < -1) {
+      // A decisive movement on a tracked hand can play or release a note on the same frame.
+      if (reaches[finger] < -0.85) {
         track.fingerMask &= ~bit;
-      } else if (timestamp - track.fingerChangedAt[finger] >= 35) {
+      } else if (tracked && reaches[finger] >= 0.8) {
+        track.fingerMask |= bit;
+      } else if (timestamp - track.fingerChangedAt[finger] >= 27) {
         if (raised) track.fingerMask |= bit;
         else track.fingerMask &= ~bit;
       }
@@ -148,6 +150,7 @@
       this.lastFrame = -Infinity;
       this.lastVideoTime = -1;
       this.lastResult = empty;
+      this.inferenceCost = 0;
     }
 
     notify(state, message) {
@@ -397,11 +400,14 @@
         }
         return this.lastResult;
       }
-      if (timestamp - this.lastFrame < 1000 / 24) return this.lastResult;
+      // Sample each new 30 fps camera frame when inference fits comfortably in the frame budget.
+      if (timestamp - this.lastFrame < Math.max(31, this.inferenceCost / 0.45)) return this.lastResult;
       this.lastFrame = timestamp;
       this.lastVideoTime = this.video.currentTime;
       try {
+        const started = window.performance?.now();
         const result = this.detector.detectForVideo(this.video, timestamp);
+        if (started !== undefined) this.inferenceCost += (window.performance.now() - started - this.inferenceCost) * 0.2;
         return this.trackHands(result, timestamp);
       } catch {
         if (this.delegate === 'GPU') {
@@ -441,20 +447,26 @@
           contact: -1, pendingContact: -1, contactSince: timestamp,
           fingerMask: 0, fingerCandidates: 0, fingerChangedAt: new Float64Array(5),
         };
-        const amount = 1 - Math.exp(-(timestamp - track.lastSeen) / 62);
-        for (const property of ['x', 'y', 'indexX', 'indexY', 'pinchX', 'pinchY', 'pinch']) track[property] += (hand[property] - track[property]) * amount;
+        const elapsed = timestamp - track.lastSeen;
+        const palmTravel = Math.hypot(hand.x - track.x, hand.y - track.y);
+        const tipTravel = Math.hypot(hand.pinchX - track.pinchX, hand.pinchY - track.pinchY);
+        const palmAmount = 1 - Math.exp(-elapsed / (37 - 18 * clamp(palmTravel / 0.12)));
+        const tipAmount = 1 - Math.exp(-elapsed / (31 - 15 * clamp(tipTravel / 0.085)));
+        for (const property of ['x', 'y']) track[property] += (hand[property] - track[property]) * palmAmount;
+        for (const property of ['indexX', 'indexY', 'pinchX', 'pinchY']) track[property] += (hand[property] - track[property]) * tipAmount;
+        track.pinch += (hand.pinch - track.pinch) * (1 - Math.exp(-elapsed / 38));
         track.side = hand.side;
         track.lastSeen = timestamp;
         track.landmarks = hand.landmarks;
-        settleFingers(track, hand.reaches, timestamp);
+        settleFingers(track, hand.reaches, timestamp, matchIndex >= 0);
 
         let poseChanged = false;
         if (track.candidate !== hand.pose) { track.candidate = hand.pose; track.poseSince = timestamp; }
         if (timestamp - track.poseSince >= 52 && track.pose !== hand.pose) { track.pose = hand.pose; poseChanged = true; }
 
-        const pinchCandidate = hand.pose !== 'fist' && hand.thumbDistance < (track.pinched ? 0.43 : 0.30);
+        const pinchCandidate = hand.pose !== 'fist' && hand.thumbDistance < (track.pinched ? 0.43 : 0.31);
         track.pinchCandidateSince = pinchCandidate ? track.pinchCandidateSince ?? timestamp : null;
-        const pinched = pinchCandidate && (track.pinched || timestamp - track.pinchCandidateSince >= 40);
+        const pinched = pinchCandidate && (track.pinched || hand.thumbDistance < 0.21 || timestamp - track.pinchCandidateSince >= 27);
         const newPinch = pinched && !track.pinched;
         track.pinched = pinched;
 
@@ -480,6 +492,7 @@
         trackId: track.id, side: track.side, x: track.x, y: track.y, indexX: track.indexX, indexY: track.indexY,
         pinchX: track.pinchX, pinchY: track.pinchY, pinched: track.pinched,
         pinch: track.pinch, open: track.pose === 'open', fist: track.pose === 'fist', point: track.pose === 'point',
+        poseCandidate: track.candidate,
         landmarks: track.landmarks, fingerMask: track.fingerMask,
       }));
       this.lastResult = { ...empty, ...hands[0], hands, active: true };
