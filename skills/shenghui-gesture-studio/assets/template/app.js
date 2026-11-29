@@ -38,7 +38,11 @@
   const snowButton = byId('snow-toggle');
   const bellGameButton = byId('snow-bell-game');
   const bellScore = byId('snow-bell-score');
-  const bellTargets = [{ x: 0.28, y: 0.39, label: '左侧' }, { x: 0.72, y: 0.46, label: '右侧' }, { x: 0.52, y: 0.27, label: '上方' }];
+  const bellTargets = [
+    { x: 0.39, y: 0.48, label: '左侧', first: true },
+    { x: 0.72, y: 0.46, label: '右侧' },
+    { x: 0.52, y: 0.27, label: '上方' },
+  ];
   const frostButton = byId('frost-toggle');
   const resetButton = byId('snow-reset');
   const mirrorButton = byId('mirror');
@@ -545,7 +549,8 @@
     bellInFlight = Boolean(bellTargets[bellHits]);
     const moving = now - origin.vectorAt < 260;
     launch = { x: origin.x, y: origin.y, dx: moving ? origin.dx : 0, dy: moving ? origin.dy : 0,
-      cameraSpace: Boolean(origin.cameraSpace), id: ++launchId, strength: charge, active: true, pinch: 0.2 };
+      cameraSpace: Boolean(origin.cameraSpace), trackId: origin.trackId, releasedAt: now / 1000,
+      id: ++launchId, strength: charge, active: true, pinch: 0.2 };
     burst = 1;
     clearSnowCharge();
   }

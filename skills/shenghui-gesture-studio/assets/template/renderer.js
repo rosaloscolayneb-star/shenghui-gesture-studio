@@ -690,6 +690,7 @@
         this.wipes = [];
         this.projectile = null;
         this.bellImpact = null;
+        this.bellAimLock = null;
         this.lastWipe = null;
         this.lastLaunchId = null;
       }
@@ -717,7 +718,7 @@
       }
 
       if (mode === "video") {
-        this.videoScene({ t: motion, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera,
+        this.videoScene({ t: motion, time, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera,
           bellGame: options.bellGame, bellTarget: options.bellTarget, onBellImpact: options.onBellImpact });
       } else if (mode === "instrument") {
         this.instrumentScene(motion, audio, gesture, camera, intensity, options.hands, options.instrumentMetrics, mirrorCamera);
@@ -1280,7 +1281,7 @@
       }
     }
 
-    videoScene({ t, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera, bellGame, bellTarget, onBellImpact }) {
+    videoScene({ t, time, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera, bellGame, bellTarget, onBellImpact }) {
       const { ctx, width, height } = this;
       const media = canDraw(video) ? video : canDraw(camera) ? camera : null;
       if (media) {
@@ -1308,17 +1309,37 @@
       if (snowEnabled) this.drawSnow(t, dt, beat, bass, intensity, gesture.active ? handX / width : 0.5);
 
       ctx.globalCompositeOperation = "source-over";
-      const targetRadius = clamp(Math.min(width, height) * 0.052, 18, 39);
-      const aimX = gesture.cameraSpace ? clamp(handX / width, 0.04, 0.96) : clamp(x);
-      const aimY = gesture.cameraSpace ? clamp(handY / height - 0.13, 0.08, 0.87) : clamp(y);
+      const targetRadius = bellTarget?.first
+        ? clamp(Math.min(width, height) * 0.088, 27, 58)
+        : clamp(Math.min(width, height) * 0.052, 18, 39);
+      let aimX = gesture.cameraSpace ? clamp(handX / width, 0.04, 0.96) : clamp(x);
+      let aimY = gesture.cameraSpace ? clamp(handY / height - 0.13, 0.08, 0.87) : clamp(y);
       const directAim = bellTarget && !gesture.cameraSpace;
       const launchX = directAim ? (0.5 + (aimX - 0.5) / 1.35) * width : handX;
       const launchY = directAim ? clamp(aimY + 0.18, 0.04, 0.96) * height : handY;
       if (bellTarget) {
-        this.drawBellTarget(bellTarget.x * width, bellTarget.y * height, targetRadius, t);
+        const hitRadius = targetRadius + this.snowballRadius(gesture.strength ?? heat) * 0.35;
+        const targetX = bellTarget.x * width;
+        const targetY = bellTarget.y * height;
+        const distance = Math.hypot(aimX * width - targetX, aimY * height - targetY);
+        let aligned = distance <= hitRadius;
+        if (gesture.cameraSpace && gesture.trackId != null && (heat > 0.025 || gesture.id)) {
+          const lock = this.bellAimLock;
+          const at = gesture.releasedAt ?? time;
+          if (aligned && !gesture.id) {
+            this.bellAimLock = { target: bellTarget, trackId: gesture.trackId, x: aimX, y: aimY, at: gesture.at / 1000 };
+          } else if (!aligned && lock?.target === bellTarget && lock.trackId === gesture.trackId
+            && at - lock.at <= 0.12 && distance - hitRadius <= 12
+            && Math.hypot(lock.x * width - targetX, lock.y * height - targetY) <= hitRadius) {
+            // Keep the last visible green aim through a brief shift as the fingers open.
+            aimX = lock.x;
+            aimY = lock.y;
+            aligned = true;
+          }
+        } else this.bellAimLock = null;
+        this.drawBellTarget(targetX, targetY, hitRadius, t, aligned && gesture.active && !this.projectile);
         if (gesture.active && !gesture.id && !this.projectile) {
           const ax = aimX * width, ay = aimY * height;
-          const aligned = Math.hypot(ax - bellTarget.x * width, ay - bellTarget.y * height) <= targetRadius + this.snowballRadius(heat) * 0.35;
           ctx.save();
           ctx.lineWidth = 2;
           ctx.strokeStyle = aligned ? "#a5ffcf" : "#ffedb6";
@@ -1360,19 +1381,20 @@
       }
     }
 
-    drawBellTarget(x, y, radius, t) {
+    drawBellTarget(x, y, radius, t, aligned) {
       const { ctx } = this;
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(Math.sin(t * 2) * 0.07);
       ctx.fillStyle = "rgba(16,35,43,.67)";
-      ctx.strokeStyle = "#efcd88";
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = aligned ? "#a5ffcf" : "#efcd88";
+      ctx.lineWidth = aligned ? 2 : 1.3;
       ctx.beginPath();
-      ctx.arc(0, 0, radius * 1.23, 0, TAU);
+      ctx.arc(0, 0, radius, 0, TAU);
       ctx.fill();
       ctx.stroke();
-      ctx.drawImage(this.bell, -radius * 1.46, -radius * 1.46, radius * 2.92, radius * 2.92);
+      const iconRadius = Math.min(45, radius * 1.15);
+      ctx.drawImage(this.bell, -iconRadius, -iconRadius, iconRadius * 2, iconRadius * 2);
       ctx.restore();
     }
 
