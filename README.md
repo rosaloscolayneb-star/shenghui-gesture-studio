@@ -1,8 +1,31 @@
 # 声绘 · 圣诞手势音乐
 
-这是 Codex 制作的「声绘」网页及 DeepSeek Harness 复刻 Skill。舞台包含节拍粒子树、四指弹奏、指距滑音和摄像头雪境。Skill 携带相同的网页源码、生成后的静态站点和手势模型，首次运行就能复刻现有版本。
+「声绘」是一个用摄像头手势演奏音乐、翻看明信片和打雪仗的网页。仓库包含网页源码、手势模型和 DeepSeek Harness 复刻 Skill。
 
-[打开线上「声绘」](https://shenghui-studio-demo.k-zeus.chatgpt.site/#studio)
+**[打开线上试玩](https://rosaloscolayneb-star.github.io/shenghui-gesture-studio/#studio)** · [用 Codex 预览或改版](#用-codex-预览或改版) · [在 DeepSeek Harness 里复刻](#在-deepseek-harness-里复刻)
+
+## 当前功能
+
+进入圣诞舞台后选择一个模式。用手势时点击「开启摄像头」并授权。也可以用鼠标或键盘直接体验。
+
+| 模式 | 摄像头玩法 | 鼠标或键盘 |
+| --- | --- | --- |
+| 粒子树 | 张掌散开、握拳聚合，移动手掌旋转。对准卡面保持捏合，等进度环走完即可打开，共 9 张明信片。 | 点击舞台切换聚散，点击卡片或「查看明信片」翻阅。可切换圣诞树、爱心、星芒、花环、星云 5 种形态。 |
+| 手势音色 · 四指弹奏 | 食指、中指、无名指和小指依次弹 `do · lai · mi · sol`，拇指静音。可多指合奏，也可跟弹《铃儿响叮当》开头 11 音。 | 点击琴键或按数字键 `1–4`。 |
+| 手势音色 · 指距滑音 | 左手拇指与食指的距离控制音量，右手控制音高。任一只手用拇指轻碰中指可敲底鼓。 | 按住舞台拖动，左右调音量、上下调音高。点击鼓垫或按 `A/S/D/F` 触发底鼓、军鼓、拍手、踩镲。 |
+| 实景雪境 | 食指擦雾、握拳蓄雪、张掌投出。可依次投中 3 只铃铛，也可拍照保存带特效的 JPG。 | 移动指针擦雾，按住蓄雪、松开投出。投铃时也可用方向键瞄准，按住空格或回车蓄雪。 |
+
+首页可以试听原创圣诞节拍。手势音色可以录制网页里的演奏与伴奏，录完后下载音频。摄像头和麦克风输入均在浏览器本机处理。手势需要在 HTTPS 或本机回环地址打开，并允许摄像头访问。
+
+## 用 Codex 预览或改版
+
+1. 在仓库首页点击 **Code → Download ZIP**，解压到本机。
+2. 在 ChatGPT 桌面版切到 Codex，打开解压后的仓库根目录并新建会话。若已安装 Codex CLI，也可以在该目录运行 `codex`。 [桌面版指南](https://learn.chatgpt.com/docs/app) · [CLI 指南](https://learn.chatgpt.com/docs/cli)
+3. 把下面的提示词发给 Codex。
+
+   > 请读取 `skills/shenghui-gesture-studio/SKILL.md`，然后在本机预览当前版本。用 Python 3 在 `127.0.0.1` 启动 HTTP 服务，站点目录为 `skills/shenghui-gesture-studio/assets/template/dist`。优先用 8765 端口，如已占用就换空闲端口。打开预览验证三个模式的入口，并返回带 `#studio` 的本机链接。
+
+改版时可以再发「用 `skills/shenghui-gesture-studio/scripts/create_demo.py` 复制到 `shenghui-demo`，在这份副本上修改。运行 `build.py` 后预览 `shenghui-demo/dist`」。在支持摄像头的浏览器里点「开启摄像头」即可实测手势。
 
 ## 在 DeepSeek Harness 里复刻
 
