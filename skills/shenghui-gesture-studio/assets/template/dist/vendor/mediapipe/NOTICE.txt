@@ -1,0 +1,5 @@
+MediaPipe Tasks Vision 1.2.3 and the MediaPipe Hand Landmarker model
+Copyright The MediaPipe Authors. Licensed under Apache License 2.0.
+
+Runtime: https://www.npmjs.com/package/@mediapipe/tasks-vision/v/1.2.3
+Model: https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker#models
