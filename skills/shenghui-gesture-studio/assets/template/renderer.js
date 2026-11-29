@@ -1351,10 +1351,10 @@
           const at = gesture.releasedAt ?? time;
           if (aligned && !gesture.id) {
             this.bellAimLock = { target: bellTarget, trackId: gesture.trackId, x: aimX, y: aimY, at: gesture.at / 1000 };
-          } else if (!aligned && lock?.target === bellTarget && lock.trackId === gesture.trackId
+          } else if (gesture.id && !aligned && lock?.target === bellTarget && lock.trackId === gesture.trackId
             && at - lock.at <= 0.12 && distance - hitRadius <= 12
             && Math.hypot(lock.x * width - targetX, lock.y * height - targetY) <= hitRadius) {
-            // Keep the last visible green aim through a brief shift as the fingers open.
+            // Allow a brief release wobble without holding the live reticle in place.
             aimX = lock.x;
             aimY = lock.y;
             aligned = true;
