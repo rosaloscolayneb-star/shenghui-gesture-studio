@@ -336,8 +336,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 #tree-spread { color: var(--studio-gold); }
 .controls { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .snow-tools { flex-wrap: wrap; }
-.bell-entry { display: inline-flex; justify-content: center; align-items: center; gap: 4px; min-height: 44px; padding: 0 10px 0 7px; border: 1px solid #d3b77d8c; border-radius: 6px; background: #152326ef; color: #ffe3ad; white-space: nowrap; font-size: .85rem; font-weight: 630; pointer-events: auto; }
-.bell-entry:hover, .bell-entry[aria-pressed=true] { background: #423629; border-color: #f3ce87; }
+.bell-entry { display: inline-flex; justify-content: center; align-items: center; gap: 4px; min-height: 44px; padding: 0 10px 0 7px; border: 1px solid #c4d6df76; border-radius: 6px; background: #14242feb; color: #f2e4ce; white-space: nowrap; font-size: .85rem; font-weight: 630; pointer-events: auto; }
+.bell-entry:hover, .bell-entry[aria-pressed=true] { background: #283843; border-color: #d8e7ed; }
 .bell-entry img { object-fit: contain; }
 .snow-bell-score {
   position: absolute; z-index: 2; bottom: 14px; left: 14px; padding: 7px 11px;

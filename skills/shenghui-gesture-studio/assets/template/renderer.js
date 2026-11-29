@@ -587,7 +587,8 @@
       }
       this.orbs = ornamentColors.map(orbSprite);
       this.bell = bellSprite();
-      this.bellImage = document.getElementById("snow-bell-art");
+      this.treeBellImage = document.getElementById("tree-bell-art");
+      this.snowBellImage = document.getElementById("snow-bell-art");
       this.snowballImage = document.getElementById("packed-snow-art");
       this.treeShape = 0;
       this.treeShapeWeights = [1, 0, 0, 0, 0];
@@ -1022,7 +1023,7 @@
           const diameter = p.size * (1.31 + pulse * 0.17);
           ctx.globalAlpha = p.depth > 0 ? 0.92 : 0.73;
           ctx.rotate(p.twist + pulse * Math.sin(rotation * 5 + p.index) * 0.22);
-          const bell = decodedSprite(this.bellImage) ?? this.bell;
+          const bell = decodedSprite(this.treeBellImage) ?? this.bell;
           ctx.drawImage(bell, -diameter / 2, -diameter / 2, diameter, diameter);
         } else {
           const diameter = p.size * (0.92 + beat * 0.23);
@@ -1409,16 +1410,31 @@
       const { ctx } = this;
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(Math.sin(t * 2) * 0.07);
-      ctx.fillStyle = "rgba(16,29,37,.76)";
-      ctx.strokeStyle = aligned ? "#a5ffcf" : "#efcd88";
-      ctx.lineWidth = aligned ? 2 : 1.3;
+      halo(ctx, 0, 0, radius * 1.4, aligned ? "rgba(175,250,224,.23)" : "rgba(223,235,244,.20)");
+      ctx.strokeStyle = "rgba(19,42,56,.38)";
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.arc(0, 0, radius, 0, TAU);
-      ctx.fill();
       ctx.stroke();
-      const iconRadius = Math.min(54, radius * 0.98);
-      const bell = decodedSprite(this.bellImage) ?? this.bell;
+
+      ctx.strokeStyle = aligned ? "#b1f8db" : "rgba(237,244,248,.72)";
+      ctx.lineWidth = aligned ? 2 : 1.15;
+      ctx.stroke();
+      if (!aligned) {
+        ctx.beginPath();
+        for (let mark = 0; mark < 4; mark += 1) {
+          const angle = mark * Math.PI / 2;
+          ctx.moveTo(Math.cos(angle) * (radius - 3), Math.sin(angle) * (radius - 3));
+          ctx.lineTo(Math.cos(angle) * (radius + 2), Math.sin(angle) * (radius + 2));
+        }
+        ctx.stroke();
+      }
+      const iconRadius = Math.min(54, radius * 0.96);
+      const bell = decodedSprite(this.snowBellImage) ?? this.bell;
+      ctx.rotate(Math.sin(t * 1.6) * 0.065);
+      ctx.shadowColor = "rgba(14,33,55,.38)";
+      ctx.shadowBlur = Math.min(8, radius * 0.19);
+      ctx.shadowOffsetY = radius * 0.045;
       ctx.drawImage(bell, -iconRadius, -iconRadius, iconRadius * 2, iconRadius * 2);
       ctx.restore();
       if (ready) {
@@ -1444,7 +1460,7 @@
       ctx.translate(impact.x * width, impact.y * height);
       ctx.globalAlpha = 1 - phase;
       ctx.lineWidth = 2 * (1 - phase) + 0.5;
-      ctx.strokeStyle = impact.hit ? "#ffdc84" : "#e0f2fc";
+      ctx.strokeStyle = impact.hit ? "#efdbad" : "#e0f2fc";
       ctx.beginPath();
       ctx.arc(0, 0, radius * (0.55 + phase * 1.5), 0, TAU);
       ctx.stroke();
@@ -1694,9 +1710,10 @@
       ctx.translate(x, y);
       ctx.rotate(angle);
       ctx.globalAlpha = alpha;
-      ctx.shadowColor = "rgba(12,25,44,.35)";
-      ctx.shadowBlur = radius * 0.16;
-      ctx.shadowOffsetY = radius * 0.085;
+      halo(ctx, 0, 0, radius * 1.42, "rgba(190,224,244,.22)");
+      ctx.shadowColor = "rgba(27,52,78,.28)";
+      ctx.shadowBlur = radius * 0.19;
+      ctx.shadowOffsetY = radius * 0.06;
       ctx.drawImage(sprite, -bounds, -bounds, bounds * 2, bounds * 2);
       ctx.restore();
     }
@@ -1736,6 +1753,8 @@
       }
       ctx.globalAlpha = 1;
       this.drawPackedSnow(x, centerY, radius, opacity, Math.sin(t * 1.88) * 0.16);
+      this.drawSnowDust(x + radius * 0.15, centerY + radius * 0.46, radius * 0.96, opacity * 0.24);
+      ctx.globalAlpha = 1;
     }
 
     drawProjectile(dt, bellTarget, targetRadius, onBellImpact) {
@@ -1782,7 +1801,7 @@
         ctx.fill();
       }
       ctx.globalAlpha = 1;
-      this.drawPackedSnow(x, y, radius, alpha, now * (projectile.vx < 0 ? -1 : 1) * 5.4);
+      this.drawPackedSnow(x, y, radius, alpha, Math.sin(now * 3.4) * Math.sign(projectile.vx || 1) * 0.66);
       if (aim && now >= aim.duration) {
         this.projectile = null;
         if (bellTarget) {
