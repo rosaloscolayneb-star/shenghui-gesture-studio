@@ -9,7 +9,7 @@
 1. 准备好 Python 3 和已登录的 GitHub CLI。在准备给 DeepSeek Harness 用的工作区运行这一行。
 
    ```sh
-   gh repo clone rosaloscolayneb-star/shenghui-gesture-studio && python3 shenghui-gesture-studio/install.py .
+   shenghui_pkg=$(mktemp -d) && gh api repos/rosaloscolayneb-star/shenghui-gesture-studio/tarball/main > "$shenghui_pkg/shenghui.tar.gz" && tar -xzf "$shenghui_pkg/shenghui.tar.gz" --strip-components 1 -C "$shenghui_pkg" && python3 "$shenghui_pkg/install.py" .
    ```
 
 2. 在 DeepSeek Harness 打开安装命令提示的工作区，新建会话。
