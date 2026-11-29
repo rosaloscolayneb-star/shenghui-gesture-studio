@@ -410,10 +410,10 @@
         const track = matchIndex >= 0 ? available.splice(matchIndex, 1)[0] : {
           id: ++this.trackSerial,
           x: hand.x, y: hand.y, indexX: hand.indexX, indexY: hand.indexY,
-          pinchX: hand.pinchX, pinchY: hand.pinchY, pinch: hand.pinch,
+          pinchX: hand.pinchX, pinchY: hand.pinchY, pinch: hand.pinch, glidePinch: hand.pinch,
           lastSeen: timestamp, pose: 'idle', candidate: 'idle', poseSince: timestamp,
           pinched: false, pinchCandidateSince: null,
-          contact: -1, pendingContact: -1, contactSince: timestamp,
+          contact: -1, pendingContact: -1, contactSince: timestamp, drumContact: false,
         };
         const elapsed = timestamp - track.lastSeen;
         const palmTravel = Math.hypot(hand.x - track.x, hand.y - track.y);
@@ -422,8 +422,13 @@
         const tipAmount = 1 - Math.exp(-elapsed / (31 - 15 * clamp(tipTravel / 0.085)));
         for (const property of ['x', 'y']) track[property] += (hand[property] - track[property]) * palmAmount;
         for (const property of ['indexX', 'indexY', 'pinchX', 'pinchY']) track[property] += (hand[property] - track[property]) * tipAmount;
-        track.pinch += (hand.pinch - track.pinch) * (1 - Math.exp(-elapsed / 38));
-        track.side = hand.side;
+        const pinchAmount = 1 - Math.exp(-elapsed / 38);
+        track.pinch += (hand.pinch - track.pinch) * pinchAmount;
+        // Hold this hand's last glide position as the thumb moves to a percussion finger.
+        track.drumContact = hand.pose !== 'fist' && hand.nearestFinger > 0
+          && hand.fingerDistance < (track.drumContact ? 0.46 : 0.37);
+        if (!track.drumContact) track.glidePinch += (hand.pinch - track.glidePinch) * pinchAmount;
+        if (hand.side !== 'unknown' || !track.side) track.side = hand.side;
         track.lastSeen = timestamp;
         track.landmarks = hand.landmarks;
 
@@ -440,10 +445,13 @@
         const contactLimit = hand.nearestFinger === track.contact ? 0.33 : 0.25;
         const contact = hand.fingerDistance < contactLimit && hand.pose !== 'fist' ? hand.nearestFinger : -1;
         if (track.pendingContact !== contact) { track.pendingContact = contact; track.contactSince = timestamp; }
-        let pad = -1;
-        if (timestamp - track.contactSince >= 27 && track.contact !== contact) { track.contact = contact; pad = contact; }
+        let strike = -1;
+        if (timestamp - track.contactSince >= 27 && track.contact !== contact) {
+          track.contact = contact;
+          strike = contact;
+        }
 
-        current.push({ track, poseChanged, newPinch, pad });
+        current.push({ track, poseChanged, newPinch, strike });
       });
 
       this.tracks = current.map(({ track }) => track).concat(available);
@@ -459,20 +467,28 @@
       const hands = ordered.map(({ track }) => ({
         trackId: track.id, side: track.side, x: track.x, y: track.y, indexX: track.indexX, indexY: track.indexY,
         pinchX: track.pinchX, pinchY: track.pinchY, pinched: track.pinched,
-        pinch: track.pinch, open: track.pose === 'open', fist: track.pose === 'fist', point: track.pose === 'point',
+        pinch: track.pinch, glidePinch: track.glidePinch,
+        open: track.pose === 'open', fist: track.pose === 'fist', point: track.pose === 'point',
         poseCandidate: track.candidate,
         landmarks: track.landmarks,
       }));
       this.lastResult = { ...empty, ...hands[0], hands, active: true };
-      // The index controls the glide. Thumb-to-middle contact is the kick gesture on either hand.
-      const kick = current.some(({ pad }) => pad === 1);
+      const pads = new Set();
+      for (const { track, strike } of current) {
+        if (strike === 1) pads.add(0);
+        if (strike === 2) {
+          const isRight = track.side === 'right' || (track.side === 'unknown' && track.x > 0.5);
+          pads.add(isRight ? 2 : 1);
+        }
+        if (strike === 3) pads.add(3);
+      }
       return {
         ...this.lastResult,
         newOpen: primary.poseChanged && hands[0].open,
         newFist: primary.poseChanged && hands[0].fist,
         newPoint: primary.poseChanged && hands[0].point,
         newPinch: primary.newPinch,
-        pads: kick ? [0] : empty.pads,
+        pads: [...pads],
         fresh: true,
       };
     }

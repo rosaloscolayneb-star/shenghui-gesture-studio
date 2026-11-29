@@ -38,7 +38,7 @@
   const glideScale = [55, 57, 59, 62, 64, 67, 69, 71, 74, 76, 79];
   const glideTimbres = {
     flute: { partials: [0, 1, 0.14, 0.085, 0.023, 0.06, 0.012, 0.024, 0.006, 0.007], cutoff: 2400, level: 0.91, attack: 0.026 },
-    sheng: { partials: [0, 1, 0.49, 0.34, 0.24, 0.20, 0.15, 0.10, 0.065, 0.042], cutoff: 3650, level: 1, attack: 0.019 },
+    sheng: { partials: [0, 1, 0.31, 0.195, 0.093, 0.080, 0.03, 0.025, 0.009, 0.006], cutoff: 1900, level: 0.92, attack: 0.033 },
   };
 
   class SoundAudio {
@@ -504,6 +504,7 @@
         mix.gain.value = name === this.glideTimbre ? level : 0;
         oscillator.connect(filter).connect(mix).connect(this.voiceGain);
         if (name === 'flute') this.addFluteAir(context, oscillator, filter, now);
+        else this.addShengBreath(context, filter, now);
         oscillator.start(now);
       }
       pitch.start(now);
@@ -528,6 +529,18 @@
       depth.gain.value = 7;
       vibrato.connect(depth).connect(oscillator.detune);
       vibrato.start(now);
+    }
+
+    addShengBreath(context, filter, now) {
+      this.shengCutoff = filter.frequency;
+      this.lastShengCutoff = filter.frequency.value;
+      // Vary reed brightness gently, without wobbling the held pitch.
+      const breath = context.createOscillator();
+      const depth = context.createGain();
+      breath.frequency.value = 1.35;
+      depth.gain.value = 85;
+      breath.connect(depth).connect(this.shengCutoff);
+      breath.start(now);
     }
 
     voice({ midi, volume, active }) {
@@ -563,7 +576,13 @@
         }
         this.lastVoiceFrequency = frequency;
       }
-      const gain = clamp(Number(volume) || 0, 0, 1) * (0.23 - (this.glideNote - 55) * 0.002);
+      const breathPressure = clamp(Number(volume) || 0, 0, 1);
+      const cutoff = 1480 + breathPressure * 740 - Math.max(0, this.glideNote - 67) * 34;
+      if (Math.abs(this.lastShengCutoff - cutoff) > 12) {
+        this.shengCutoff.setTargetAtTime(cutoff, now, 0.06);
+        this.lastShengCutoff = cutoff;
+      }
+      const gain = breathPressure * (0.23 - (this.glideNote - 55) * 0.002);
       if (Math.abs(this.lastVoiceGain - gain) > 0.001 || (gain === 0 && this.lastVoiceGain !== 0)) {
         this.voiceGain.gain.setTargetAtTime(gain, now, gain < this.lastVoiceGain ? 0.038 : glideTimbres[this.glideTimbre].attack);
         this.lastVoiceGain = gain;

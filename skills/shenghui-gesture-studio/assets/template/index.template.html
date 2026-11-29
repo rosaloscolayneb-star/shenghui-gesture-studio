@@ -102,8 +102,11 @@
               <button class="utility" type="button" data-glide-timbre="flute" aria-pressed="true">笛子</button>
               <button class="utility" type="button" data-glide-timbre="sheng" aria-pressed="false">笙</button>
             </div>
-            <div class="drum-pads" role="group" aria-label="键盘鼓垫">
-              <button data-pad="0" type="button" title="快捷键 A，或用拇指轻碰中指">底鼓</button><button data-pad="1" type="button" title="快捷键 S">军鼓</button><button data-pad="2" type="button" title="快捷键 D">拍手</button><button data-pad="3" type="button" title="快捷键 F">踩镲</button>
+            <div class="drum-pads" role="group" aria-label="鼓垫 · 用拇指轻碰对应指尖">
+              <button data-pad="0" type="button" aria-keyshortcuts="A"><span>底鼓</span><small>任一手中指</small></button>
+              <button data-pad="1" type="button" aria-keyshortcuts="S"><span>军鼓</span><small>左手无名指</small></button>
+              <button data-pad="2" type="button" aria-keyshortcuts="D"><span>拍手</span><small>右手无名指</small></button>
+              <button data-pad="3" type="button" aria-keyshortcuts="F"><span>踩镲</span><small>任一手小指</small></button>
             </div>
           </div>
           <div class="snow-tools" data-mode-tools="video" role="group" aria-label="雪境效果" hidden>
@@ -132,7 +135,7 @@
         <div class="performance-bar">
           <section class="instructions" aria-label="手势说明">
             <div class="mode-guide" data-mode-guide="music"><span><b>张掌</b> 散开</span><span><b>握拳</b> 聚合</span><span><b>捏合</b> 查看明信片</span><span><b>移动手掌</b> 旋转</span></div>
-            <div class="mode-guide" data-mode-guide="instrument" hidden><span><b>左手拇指与食指</b> 张开渐响</span><span><b>右手拇指与食指</b> 张开升音</span><span><b>拇指轻碰中指</b> 敲底鼓</span><span><b>左手拇指与食指合拢</b> 静音</span></div>
+            <div class="mode-guide" data-mode-guide="instrument" hidden><span><b>左手拇指与食指</b> 张开渐响</span><span><b>右手拇指与食指</b> 张开升音</span><span><b>拇指轻点鼓垫所示指尖</b> 碰一下敲一声</span><span><b>快捷键</b> A / S / D / F</span></div>
             <div class="mode-guide" data-mode-guide="video" hidden><span><b>食指</b> 擦雾</span><span><b>握拳</b> 蓄雪</span><span><b>握得越久</b> 雪球越大</span><span><b>张掌</b> 发射</span></div>
           </section>
         </div>

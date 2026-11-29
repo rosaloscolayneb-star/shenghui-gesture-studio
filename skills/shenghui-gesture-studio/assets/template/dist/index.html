@@ -359,9 +359,12 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 .performance { display: flex; align-items: center; gap: 2px; width: 44px; height: 25px; padding-inline: 3px; }
 .performance i { width: 1.5px; height: var(--level,3px); border-radius: 2px; background: var(--studio-gold); opacity: var(--bright,.34); }
 #record[aria-pressed=true] { background: #40282e; color: #ffe0e4; }
-.drum-pads { display: flex; align-items: center; gap: 4px; margin-right: 10px; }
-.drum-pads button { min-width: 44px; height: 44px; padding: 0 5px; border: 1px solid var(--studio-line); border-radius: 6px; background: #192a35; color: #dce3df; font-size: .8rem; font-weight: 630; }
-.drum-pads button:is(:hover,.flash) { background: var(--studio-gold); color: #30241b; }
+.drum-pads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.drum-pads button { display: grid; justify-items: start; align-content: center; gap: 2px; min-width: 0; min-height: 48px; padding: 5px 9px; border: 1px solid var(--studio-line); border-radius: 6px; background: #192a35; color: #dce3df; font-size: .82rem; font-weight: 630; text-align: start; }
+.drum-pads small { color: #acbec4; font-size: .69rem; font-weight: 450; }
+.drum-pads button:hover { border-color: var(--studio-gold); }
+.drum-pads button.flash { background: var(--studio-gold); color: #30241b; transition: none; }
+.drum-pads button.flash small { color: inherit; }
 .performance-bar { justify-content: flex-start; min-height: 28px; padding-inline: 2px; }
 .gesture-status { color: var(--studio-text); font-size: .85rem; line-height: 1.45; }
 .instructions { min-width: 0; }
@@ -410,6 +413,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   .shape-swatch, .shape-swatch .icon { width: 15px; height: 15px; }
   .utility { padding-inline: 6px; font-size: .81rem; gap: 4px; }
   .instrument-tools { width: 100%; }
+  .drum-pads { width: 100%; }
+  .drum-pads button { padding-inline: 5px; }
   .beat-control { padding-right: 0; }
   .performance { display: none; }
   .mode-guide { gap: 2px 9px; }
@@ -525,8 +530,11 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
               <button class="utility" type="button" data-glide-timbre="flute" aria-pressed="true">笛子</button>
               <button class="utility" type="button" data-glide-timbre="sheng" aria-pressed="false">笙</button>
             </div>
-            <div class="drum-pads" role="group" aria-label="键盘鼓垫">
-              <button data-pad="0" type="button" title="快捷键 A，或用拇指轻碰中指">底鼓</button><button data-pad="1" type="button" title="快捷键 S">军鼓</button><button data-pad="2" type="button" title="快捷键 D">拍手</button><button data-pad="3" type="button" title="快捷键 F">踩镲</button>
+            <div class="drum-pads" role="group" aria-label="鼓垫 · 用拇指轻碰对应指尖">
+              <button data-pad="0" type="button" aria-keyshortcuts="A"><span>底鼓</span><small>任一手中指</small></button>
+              <button data-pad="1" type="button" aria-keyshortcuts="S"><span>军鼓</span><small>左手无名指</small></button>
+              <button data-pad="2" type="button" aria-keyshortcuts="D"><span>拍手</span><small>右手无名指</small></button>
+              <button data-pad="3" type="button" aria-keyshortcuts="F"><span>踩镲</span><small>任一手小指</small></button>
             </div>
           </div>
           <div class="snow-tools" data-mode-tools="video" role="group" aria-label="雪境效果" hidden>
@@ -555,7 +563,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         <div class="performance-bar">
           <section class="instructions" aria-label="手势说明">
             <div class="mode-guide" data-mode-guide="music"><span><b>张掌</b> 散开</span><span><b>握拳</b> 聚合</span><span><b>捏合</b> 查看明信片</span><span><b>移动手掌</b> 旋转</span></div>
-            <div class="mode-guide" data-mode-guide="instrument" hidden><span><b>左手拇指与食指</b> 张开渐响</span><span><b>右手拇指与食指</b> 张开升音</span><span><b>拇指轻碰中指</b> 敲底鼓</span><span><b>左手拇指与食指合拢</b> 静音</span></div>
+            <div class="mode-guide" data-mode-guide="instrument" hidden><span><b>左手拇指与食指</b> 张开渐响</span><span><b>右手拇指与食指</b> 张开升音</span><span><b>拇指轻点鼓垫所示指尖</b> 碰一下敲一声</span><span><b>快捷键</b> A / S / D / F</span></div>
             <div class="mode-guide" data-mode-guide="video" hidden><span><b>食指</b> 擦雾</span><span><b>握拳</b> 蓄雪</span><span><b>握得越久</b> 雪球越大</span><span><b>张掌</b> 发射</span></div>
           </section>
         </div>
@@ -603,7 +611,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   const glideScale = [55, 57, 59, 62, 64, 67, 69, 71, 74, 76, 79];
   const glideTimbres = {
     flute: { partials: [0, 1, 0.14, 0.085, 0.023, 0.06, 0.012, 0.024, 0.006, 0.007], cutoff: 2400, level: 0.91, attack: 0.026 },
-    sheng: { partials: [0, 1, 0.49, 0.34, 0.24, 0.20, 0.15, 0.10, 0.065, 0.042], cutoff: 3650, level: 1, attack: 0.019 },
+    sheng: { partials: [0, 1, 0.31, 0.195, 0.093, 0.080, 0.03, 0.025, 0.009, 0.006], cutoff: 1900, level: 0.92, attack: 0.033 },
   };
 
   class SoundAudio {
@@ -1069,6 +1077,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         mix.gain.value = name === this.glideTimbre ? level : 0;
         oscillator.connect(filter).connect(mix).connect(this.voiceGain);
         if (name === 'flute') this.addFluteAir(context, oscillator, filter, now);
+        else this.addShengBreath(context, filter, now);
         oscillator.start(now);
       }
       pitch.start(now);
@@ -1093,6 +1102,18 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       depth.gain.value = 7;
       vibrato.connect(depth).connect(oscillator.detune);
       vibrato.start(now);
+    }
+
+    addShengBreath(context, filter, now) {
+      this.shengCutoff = filter.frequency;
+      this.lastShengCutoff = filter.frequency.value;
+      // Vary reed brightness gently, without wobbling the held pitch.
+      const breath = context.createOscillator();
+      const depth = context.createGain();
+      breath.frequency.value = 1.35;
+      depth.gain.value = 85;
+      breath.connect(depth).connect(this.shengCutoff);
+      breath.start(now);
     }
 
     voice({ midi, volume, active }) {
@@ -1128,7 +1149,13 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         }
         this.lastVoiceFrequency = frequency;
       }
-      const gain = clamp(Number(volume) || 0, 0, 1) * (0.23 - (this.glideNote - 55) * 0.002);
+      const breathPressure = clamp(Number(volume) || 0, 0, 1);
+      const cutoff = 1480 + breathPressure * 740 - Math.max(0, this.glideNote - 67) * 34;
+      if (Math.abs(this.lastShengCutoff - cutoff) > 12) {
+        this.shengCutoff.setTargetAtTime(cutoff, now, 0.06);
+        this.lastShengCutoff = cutoff;
+      }
+      const gain = breathPressure * (0.23 - (this.glideNote - 55) * 0.002);
       if (Math.abs(this.lastVoiceGain - gain) > 0.001 || (gain === 0 && this.lastVoiceGain !== 0)) {
         this.voiceGain.gain.setTargetAtTime(gain, now, gain < this.lastVoiceGain ? 0.038 : glideTimbres[this.glideTimbre].attack);
         this.lastVoiceGain = gain;
@@ -3645,10 +3672,10 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         const track = matchIndex >= 0 ? available.splice(matchIndex, 1)[0] : {
           id: ++this.trackSerial,
           x: hand.x, y: hand.y, indexX: hand.indexX, indexY: hand.indexY,
-          pinchX: hand.pinchX, pinchY: hand.pinchY, pinch: hand.pinch,
+          pinchX: hand.pinchX, pinchY: hand.pinchY, pinch: hand.pinch, glidePinch: hand.pinch,
           lastSeen: timestamp, pose: 'idle', candidate: 'idle', poseSince: timestamp,
           pinched: false, pinchCandidateSince: null,
-          contact: -1, pendingContact: -1, contactSince: timestamp,
+          contact: -1, pendingContact: -1, contactSince: timestamp, drumContact: false,
         };
         const elapsed = timestamp - track.lastSeen;
         const palmTravel = Math.hypot(hand.x - track.x, hand.y - track.y);
@@ -3657,8 +3684,13 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         const tipAmount = 1 - Math.exp(-elapsed / (31 - 15 * clamp(tipTravel / 0.085)));
         for (const property of ['x', 'y']) track[property] += (hand[property] - track[property]) * palmAmount;
         for (const property of ['indexX', 'indexY', 'pinchX', 'pinchY']) track[property] += (hand[property] - track[property]) * tipAmount;
-        track.pinch += (hand.pinch - track.pinch) * (1 - Math.exp(-elapsed / 38));
-        track.side = hand.side;
+        const pinchAmount = 1 - Math.exp(-elapsed / 38);
+        track.pinch += (hand.pinch - track.pinch) * pinchAmount;
+        // Hold this hand's last glide position as the thumb moves to a percussion finger.
+        track.drumContact = hand.pose !== 'fist' && hand.nearestFinger > 0
+          && hand.fingerDistance < (track.drumContact ? 0.46 : 0.37);
+        if (!track.drumContact) track.glidePinch += (hand.pinch - track.glidePinch) * pinchAmount;
+        if (hand.side !== 'unknown' || !track.side) track.side = hand.side;
         track.lastSeen = timestamp;
         track.landmarks = hand.landmarks;
 
@@ -3675,10 +3707,13 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         const contactLimit = hand.nearestFinger === track.contact ? 0.33 : 0.25;
         const contact = hand.fingerDistance < contactLimit && hand.pose !== 'fist' ? hand.nearestFinger : -1;
         if (track.pendingContact !== contact) { track.pendingContact = contact; track.contactSince = timestamp; }
-        let pad = -1;
-        if (timestamp - track.contactSince >= 27 && track.contact !== contact) { track.contact = contact; pad = contact; }
+        let strike = -1;
+        if (timestamp - track.contactSince >= 27 && track.contact !== contact) {
+          track.contact = contact;
+          strike = contact;
+        }
 
-        current.push({ track, poseChanged, newPinch, pad });
+        current.push({ track, poseChanged, newPinch, strike });
       });
 
       this.tracks = current.map(({ track }) => track).concat(available);
@@ -3694,20 +3729,28 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       const hands = ordered.map(({ track }) => ({
         trackId: track.id, side: track.side, x: track.x, y: track.y, indexX: track.indexX, indexY: track.indexY,
         pinchX: track.pinchX, pinchY: track.pinchY, pinched: track.pinched,
-        pinch: track.pinch, open: track.pose === 'open', fist: track.pose === 'fist', point: track.pose === 'point',
+        pinch: track.pinch, glidePinch: track.glidePinch,
+        open: track.pose === 'open', fist: track.pose === 'fist', point: track.pose === 'point',
         poseCandidate: track.candidate,
         landmarks: track.landmarks,
       }));
       this.lastResult = { ...empty, ...hands[0], hands, active: true };
-      // The index controls the glide. Thumb-to-middle contact is the kick gesture on either hand.
-      const kick = current.some(({ pad }) => pad === 1);
+      const pads = new Set();
+      for (const { track, strike } of current) {
+        if (strike === 1) pads.add(0);
+        if (strike === 2) {
+          const isRight = track.side === 'right' || (track.side === 'unknown' && track.x > 0.5);
+          pads.add(isRight ? 2 : 1);
+        }
+        if (strike === 3) pads.add(3);
+      }
       return {
         ...this.lastResult,
         newOpen: primary.poseChanged && hands[0].open,
         newFist: primary.poseChanged && hands[0].fist,
         newPoint: primary.poseChanged && hands[0].point,
         newPinch: primary.newPinch,
-        pads: kick ? [0] : empty.pads,
+        pads: [...pads],
         fresh: true,
       };
     }
@@ -3723,7 +3766,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value));
   const modes = {
     music: { hint: '点击粒子试散开 · 点击明信片看细节', live: '张掌散开 · 捏合查看明信片', surface: '按回车聚合或散开粒子' },
-    instrument: { hint: '按住画面，左右调音量、上下调音高', live: '左手合拢静音 · 右手张开升高音', surface: '按住回车演奏，A S D F 打鼓' },
+    instrument: { hint: '按住画面，左右调音量、上下调音高', live: '拇指与食指调滑音 · 轻点其他指尖打鼓', surface: '按住回车演奏，A S D F 打鼓' },
     video: { hint: '移动鼠标擦雾 · 按住蓄雪，松开发射', live: '食指擦雾 · 握拳蓄雪 · 张掌发射', surface: '按住回车蓄雪，松开发射' },
   };
   const app = byId('app');
@@ -3763,6 +3806,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   const gestureStatus = byId('gesture-status');
   const shapeButtons = Array.from(document.querySelectorAll('[data-tree-shape]'));
   const pads = Array.from(document.querySelectorAll('[data-pad]'));
+  const padFlashTimers = [];
   const timbreButtons = Array.from(document.querySelectorAll('[data-glide-timbre]'));
   const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
   const guides = Array.from(document.querySelectorAll('[data-mode-guide]'));
@@ -4066,8 +4110,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     void audio.tap(track).catch(() => notice('无法发声，请再点击鼓垫。', { error: true }));
     const pad = pads[track];
     if (pad) {
+      clearTimeout(padFlashTimers[track]);
       pad.classList.add('flash');
-      setTimeout(() => pad.classList.remove('flash'), 130);
+      padFlashTimers[track] = setTimeout(() => pad.classList.remove('flash'), 160);
     }
     burst = 0.92;
   }
@@ -4264,9 +4309,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       for (const pad of cameraHand.pads ?? []) triggerPad(pad);
     }
     const active = Boolean(pointer.down || (left && right && !left.fist && !right.fist));
-    const opening = !active ? 0 : pointer.down ? pointer.x : clamp((left.pinch - 0.08) / 0.64);
+    const opening = !active ? 0 : pointer.down ? pointer.x : clamp((left.glidePinch - 0.08) / 0.64);
     const volume = opening ** 1.35;
-    const pitch = !active ? 0 : pointer.down ? 1 - pointer.y : clamp((right.pinch - 0.04) / 0.8);
+    const pitch = !active ? 0 : pointer.down ? 1 - pointer.y : clamp((right.glidePinch - 0.04) / 0.8);
     const midi = 55 + 24 * pitch;
     const speed = pointer.down
       ? clamp(Math.hypot(pointer.dx, pointer.dy) * 18) * Math.exp(-(performance.now() - pointer.vectorAt) / 230)
@@ -4384,7 +4429,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     } else {
       instrumentMetrics = playInstrument(cameraHand);
       if (pointer.down) control = pointer;
-      if (cameraState === 'ready' && cameraHand.hands.length < 2 && !pointer.down) hint = '单手可以敲底鼓 · 双手入镜可控制滑音';
+      if (cameraState === 'ready' && cameraHand.hands.length < 2 && !pointer.down) hint = '双手入镜演奏滑音 · 单手也能打鼓';
     }
 
     const metrics = audio.analyze();

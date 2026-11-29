@@ -5,7 +5,7 @@
   const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value));
   const modes = {
     music: { hint: '点击粒子试散开 · 点击明信片看细节', live: '张掌散开 · 捏合查看明信片', surface: '按回车聚合或散开粒子' },
-    instrument: { hint: '按住画面，左右调音量、上下调音高', live: '左手合拢静音 · 右手张开升高音', surface: '按住回车演奏，A S D F 打鼓' },
+    instrument: { hint: '按住画面，左右调音量、上下调音高', live: '拇指与食指调滑音 · 轻点其他指尖打鼓', surface: '按住回车演奏，A S D F 打鼓' },
     video: { hint: '移动鼠标擦雾 · 按住蓄雪，松开发射', live: '食指擦雾 · 握拳蓄雪 · 张掌发射', surface: '按住回车蓄雪，松开发射' },
   };
   const app = byId('app');
@@ -45,6 +45,7 @@
   const gestureStatus = byId('gesture-status');
   const shapeButtons = Array.from(document.querySelectorAll('[data-tree-shape]'));
   const pads = Array.from(document.querySelectorAll('[data-pad]'));
+  const padFlashTimers = [];
   const timbreButtons = Array.from(document.querySelectorAll('[data-glide-timbre]'));
   const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
   const guides = Array.from(document.querySelectorAll('[data-mode-guide]'));
@@ -348,8 +349,9 @@
     void audio.tap(track).catch(() => notice('无法发声，请再点击鼓垫。', { error: true }));
     const pad = pads[track];
     if (pad) {
+      clearTimeout(padFlashTimers[track]);
       pad.classList.add('flash');
-      setTimeout(() => pad.classList.remove('flash'), 130);
+      padFlashTimers[track] = setTimeout(() => pad.classList.remove('flash'), 160);
     }
     burst = 0.92;
   }
@@ -546,9 +548,9 @@
       for (const pad of cameraHand.pads ?? []) triggerPad(pad);
     }
     const active = Boolean(pointer.down || (left && right && !left.fist && !right.fist));
-    const opening = !active ? 0 : pointer.down ? pointer.x : clamp((left.pinch - 0.08) / 0.64);
+    const opening = !active ? 0 : pointer.down ? pointer.x : clamp((left.glidePinch - 0.08) / 0.64);
     const volume = opening ** 1.35;
-    const pitch = !active ? 0 : pointer.down ? 1 - pointer.y : clamp((right.pinch - 0.04) / 0.8);
+    const pitch = !active ? 0 : pointer.down ? 1 - pointer.y : clamp((right.glidePinch - 0.04) / 0.8);
     const midi = 55 + 24 * pitch;
     const speed = pointer.down
       ? clamp(Math.hypot(pointer.dx, pointer.dy) * 18) * Math.exp(-(performance.now() - pointer.vectorAt) / 230)
@@ -666,7 +668,7 @@
     } else {
       instrumentMetrics = playInstrument(cameraHand);
       if (pointer.down) control = pointer;
-      if (cameraState === 'ready' && cameraHand.hands.length < 2 && !pointer.down) hint = '单手可以敲底鼓 · 双手入镜可控制滑音';
+      if (cameraState === 'ready' && cameraHand.hands.length < 2 && !pointer.down) hint = '双手入镜演奏滑音 · 单手也能打鼓';
     }
 
     const metrics = audio.analyze();
