@@ -318,6 +318,13 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 #tree-spread { color: var(--studio-gold); }
 .controls { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .snow-tools { flex-wrap: wrap; }
+#snow-bell-game { color: #f2d6a3; }
+#snow-bell-game[aria-pressed=true] { background: #353027; }
+.snow-bell-score {
+  position: absolute; z-index: 2; bottom: 14px; left: 14px; padding: 7px 11px;
+  max-width: calc(100% - 28px); border-radius: 6px; background: #102029e8;
+  color: #ffdfaa; font-size: .88rem; font-variant-numeric: tabular-nums; pointer-events: none;
+}
 .instrument-tools, .instrument-guide { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .instrument-tools { gap: 8px 13px; }
 .instrument-switch { display: flex; align-items: center; gap: 4px; }
@@ -346,6 +353,10 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 .mode-guide span { white-space: nowrap; }
 .mode-guide b { color: #dddcd3; font-weight: 620; margin-right: 2px; }
 .studio-footer { padding: 12px 2px 0; color: var(--studio-muted); font-size: .78rem; }
+.postcard-tools, .postcard-navigation { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px; }
+.postcard-navigation { border-inline-start: 1px solid var(--studio-line); padding-inline-start: 4px; }
+#memory-count { color: var(--studio-gold); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.postcard-narration { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 955px) {
   .stage-dock { justify-content: flex-start; }
   .performance-bar { padding-block: 4px; }
@@ -404,6 +415,25 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   html { scroll-behavior: auto; }
   .hero-transport[data-playing=true] .hero-wave i { transform: scaleY(.82); }
 }
+
+.melody-toggle { color: #c6e7ed; }
+.melody-toggle[aria-expanded=true] { background: #20313a; }
+.finger-keys button.melody-next { border-color: #e7c789; box-shadow: inset 0 -2px #e7c789; }
+.melody-score {
+  position: absolute; z-index: 2; left: 50%; bottom: 14px; transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 20px); padding: 10px 14px;
+  color: #f2f5f0; background: #0d1d26f0; border: 1px solid #b8dde343;
+  border-radius: 9px; pointer-events: none;
+}
+.melody-score-head { display: flex; align-items: baseline; justify-content: space-between; gap: 22px; }
+.melody-score-head b { font-size: .92rem; line-height: 1.3; font-weight: 600; }
+#melody-count { color: #c0ccd0; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.melody-notes { display: flex; align-items: baseline; gap: clamp(2px,.42vw,7px); margin-block: 6px 5px; }
+.melody-notes span { padding: 2px; border-bottom: 2px solid transparent; color: #b3c9cd; font-size: .86rem; line-height: 1.12; }
+.melody-notes span:is(:nth-child(4),:nth-child(7)) { margin-left: clamp(4px,.6vw,10px); }
+.melody-notes [data-step=next] { color: #ffe2a3; border-bottom-color: currentColor; font-weight: 700; }
+.melody-notes [data-step=played] { color: #8da6a9; border-bottom-color: #668e90; }
+#melody-cue { color: #f0e1bd; font-size: .86rem; line-height: 1.35; }
 </style>
 </head>
 <body>
@@ -475,6 +505,12 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
             <span id="tree-hand-pose">把手放进画面</span>
           </div>
           <div class="stage-message" id="stage-message" role="status" hidden></div>
+          <span class="snow-bell-score" id="snow-bell-score" role="status" hidden></span>
+          <div class="melody-score" id="melody-score" hidden>
+            <div class="melody-score-head"><b>铃儿响叮当</b><span id="melody-count"></span></div>
+            <div class="melody-notes" id="melody-notes" aria-hidden="true"></div>
+            <div id="melody-cue" role="status" aria-live="polite" aria-atomic="true"></div>
+          </div>
         </section>
         <div class="stage-cue"><span class="gesture-status" id="gesture-status">点击画面可试散开</span></div>
         <div class="stage-dock">
@@ -497,17 +533,27 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
               <button data-finger-key="3" type="button" title="数字键 4"><b>sol</b><span>无名指</span></button>
               <button data-finger-key="4" type="button" title="数字键 5"><b>la</b><span>小指</span></button>
             </div>
+            <button class="utility melody-toggle" id="melody-toggle" type="button" aria-controls="melody-score" aria-expanded="false">跟弹《铃儿响叮当》</button>
+            <button class="utility" id="melody-replay" type="button" hidden>再弹一次</button>
             <div id="drum-pads" class="drum-pads" role="group" aria-label="键盘鼓垫" hidden>
               <button data-pad="0" type="button" title="快捷键 A">底鼓</button><button data-pad="1" type="button" title="快捷键 S">军鼓</button><button data-pad="2" type="button" title="快捷键 D">拍手</button><button data-pad="3" type="button" title="快捷键 F">踩镲</button>
             </div>
           </div>
           <div class="snow-tools" data-mode-tools="video" role="group" aria-label="雪境效果" hidden>
+            <button class="utility" type="button" id="snow-bell-game" aria-pressed="false">雪球投铃</button>
             <button class="utility" type="button" id="snow-toggle" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-snow"/></svg><span>轻雪</span></button><button class="utility" type="button" id="frost-toggle" aria-pressed="true"><span>雾镜</span></button><button class="utility" type="button" id="snow-reset"><span>重来</span></button><button class="utility" type="button" id="mirror" aria-pressed="true"><span>镜像</span></button>
             <button class="utility" type="button" id="photo" hidden><svg class="icon"><use href="#i-photo"/></svg><span>拍照</span></button>
           </div>
           <div class="controls">
             <button class="utility" type="button" id="tree-spread" data-mode-tools="music"><svg class="icon" aria-hidden="true"><use href="#i-spread"/></svg><span>散开</span></button>
-            <button class="utility" type="button" id="memory"><span>看明信片</span></button>
+            <div class="postcard-tools" data-mode-tools="music">
+              <button class="utility" type="button" id="memory"><span>查看明信片</span><small id="memory-count" hidden></small></button>
+              <div id="memory-navigation" class="postcard-navigation" role="group" aria-label="翻阅明信片" hidden>
+                <button id="memory-previous" class="utility" type="button">上一张</button>
+                <button id="memory-next" class="utility" type="button">下一张</button>
+              </div>
+              <span class="postcard-narration" aria-live="polite" aria-atomic="true" id="memory-narration"></span>
+            </div>
             <div class="beat-control">
               <button class="utility" type="button" id="beat-button" aria-pressed="false" title="播放原创圣诞节拍"><svg class="icon"><use href="#i-beat"/></svg><span>圣诞节拍</span></button>
               <span class="performance" id="performance" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
@@ -1306,7 +1352,19 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     return sprite;
   }
 
-  function memoryCard(seed) {
+  const christmasPost = [
+    { title: "平安夜的窗灯", line: "最后一扇亮着的窗，给晚归的人。", sky: "#c38a70", stamp: "✧" },
+    { title: "雪地上的脚印", line: "两串脚印，在松树下碰了头。", sky: "#92b9c4", stamp: "❄" },
+    { title: "山谷里的铃声", line: "铃响第三下，山谷也答了一声。", sky: "#d1ad78", stamp: "♫" },
+    { title: "写给初雪的信", line: "邮票贴歪了，祝福准时到了。", sky: "#ba98ab", stamp: "✉" },
+    { title: "冰湖上的月亮", line: "今夜有两个月亮，一个藏在冰里。", sky: "#829ec0", stamp: "☾" },
+    { title: "松枝上的星", line: "最矮的树，也分到了一颗星。", sky: "#92b89a", stamp: "✦" },
+    { title: "末班圣诞列车", line: "车窗一格一格，把灯火带回家。", sky: "#bc9290", stamp: "♩" },
+    { title: "路灯下的雪", line: "只有走到灯下，才看见雪有多密。", sky: "#aa92af", stamp: "❅" },
+    { title: "屋顶的小烟囱", line: "炉火正旺，给你留了一杯热可可。", sky: "#b7a87d", stamp: "✴" },
+  ];
+
+  function memoryCard(seed, index) {
     const card = document.createElement("canvas");
     card.width = 270;
     card.height = 216;
@@ -1315,7 +1373,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     const random = getRandom(seed);
     const gradient = ctx.createLinearGradient(0, 0, 70, 63);
     gradient.addColorStop(0, "#182c34");
-    gradient.addColorStop(1, ["#99c9b2", "#72939d", "#baa59d", "#b1c694"][seed % 4]);
+    gradient.addColorStop(1, christmasPost[index].sky);
     ctx.fillStyle = "#e6f6e8";
     ctx.fillRect(0, 0, 90, 72);
     ctx.fillStyle = gradient;
@@ -1351,6 +1409,45 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       ctx.lineTo(x - height * 0.27, base);
       ctx.closePath();
       ctx.fill();
+    }
+    // Add one small story detail to the landscape on each print.
+    const gold = "#ffe3a0";
+    ctx.fillStyle = "#293f45";
+    if (index === 0 || index === 8) {
+      const x = index === 0 ? 51 : 28;
+      ctx.fillRect(x - 8, 44, 16, 11);
+      ctx.fillRect(x + 3, 37, 3, 9);
+      ctx.beginPath(); ctx.moveTo(x - 11, 45); ctx.lineTo(x, 36); ctx.lineTo(x + 11, 45); ctx.fill();
+      ctx.fillStyle = gold;
+      ctx.fillRect(x - 5, 47, 3, 4); ctx.fillRect(x + 2, 47, 3, 4);
+      if (index === 8) {
+        ctx.strokeStyle = "#d4cbc2";
+        ctx.beginPath(); ctx.moveTo(x + 4, 35); ctx.bezierCurveTo(x + 12, 31, x - 1, 29, x + 9, 25); ctx.stroke();
+      }
+    } else if (index === 1 || index === 4) {
+      ctx.fillStyle = index === 4 ? "#91aab5" : "#cad8d5";
+      ctx.beginPath(); ctx.ellipse(47, 51, 23, 4, -0.05, 0, TAU); ctx.fill();
+      for (let j = 0; j < 7; j++) {
+        ctx.fillStyle = index === 4 ? "#e3dcb6" : "#71868a";
+        ctx.fillRect(index === 4 ? 48 - j * 0.6 : 34 + j * 3.1, 48 + j * 0.85 + (j % 2) * 1.2, index === 4 ? 4 + j * 0.5 : 1.5, 0.7);
+      }
+    } else if (index === 2) {
+      ctx.drawImage(bellSprite(), 49, 31, 20, 20);
+    } else if (index === 3) {
+      ctx.fillRect(54, 43, 2, 12);
+      ctx.fillStyle = "#aa5853"; ctx.fillRect(49, 38, 12, 9);
+      ctx.fillStyle = gold; ctx.fillRect(51, 40, 7, 1);
+    } else if (index === 5) {
+      ctx.beginPath(); ctx.moveTo(54, 32); ctx.lineTo(44, 54); ctx.lineTo(64, 54); ctx.fill();
+      ctx.fillStyle = gold; diamond(ctx, 54, 32, 2.6, 4);
+    } else if (index === 6) {
+      ctx.fillRect(26, 45, 35, 8); ctx.fillRect(24, 52, 40, 1);
+      ctx.fillStyle = gold;
+      for (let j = 0; j < 7; j++) ctx.fillRect(29 + j * 4.3, 47, 2.6, 2.2);
+    } else {
+      ctx.fillRect(55, 32, 1.4, 22);
+      halo(ctx, 56, 33, 8, "rgba(255,210,121,.77)");
+      ctx.fillStyle = gold; ctx.fillRect(54, 31, 4, 4);
     }
     return card;
   }
@@ -1580,7 +1677,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       this.treeHandCtx = this.treeHandOverlay?.getContext("2d");
       this.treeHandPose = document.getElementById("tree-hand-pose");
       this.previewHands = null;
-      this.cards = Array.from({ length: 9 }, (_, seed) => memoryCard(109 + seed * 67));
+      this.memories = christmasPost;
+      this.cards = christmasPost.map((_, index) => memoryCard(109 + index * 67, index));
       this.memoryCount = this.cards.length;
       this.projectedCards = [];
       this.focusMemory = null;
@@ -1668,8 +1766,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       if (mode !== this.mode || snowReset !== this.snowRevision || mirrorCamera !== this.snowMirror) {
         this.wipes = [];
         this.projectile = null;
+        this.bellImpact = null;
         this.lastWipe = null;
-        this.lastLaunchId = mode === this.mode ? gesture.id ?? null : null;
+        this.lastLaunchId = null;
       }
       this.mode = mode;
       this.snowRevision = snowReset;
@@ -1691,10 +1790,13 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       ctx.fillRect(0, 0, width, height);
 
       if (mode === "video") {
-        this.videoScene({ t: motion, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera });
+        this.videoScene({ t: motion, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera,
+          bellGame: options.bellGame, bellTarget: options.bellTarget, onBellImpact: options.onBellImpact });
       } else if (mode === "instrument") {
         this.instrumentScene(motion, audio, gesture, camera, intensity, options.hands, options.instrumentMetrics, mirrorCamera);
       } else {
+        this.discoveredMemories = options.discoveredMemories;
+        this.hoveredMemory = memoryCursor?.index;
         this.updateMusicSpread(Boolean(options.scattered), dt, options.reduceMotion);
         this.musicScene(motion, audio, gesture, charge, burst, intensity, dt, options.reduceMotion);
         this.drawMemory(memory, dt, options.reduceMotion);
@@ -1957,6 +2059,15 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
           ctx.shadowColor = "rgba(231,225,180,.36)";
           ctx.shadowBlur = p.size * 0.5;
           ctx.drawImage(this.cards[p.memory], -w / 2, -cardH / 2, w, cardH);
+          if (this.hoveredMemory === p.memory) {
+            ctx.globalAlpha = 1;
+            ctx.lineWidth = 2; ctx.strokeStyle = "#ffe5a3";
+            ctx.strokeRect(-w / 2 - 3, -cardH / 2 - 3, w + 6, cardH + 6);
+          } else if (fade > 0.55 && !this.discoveredMemories?.has(p.memory)) {
+            ctx.fillStyle = "#fff0bc";
+            ctx.globalAlpha = fade * (0.7 + beat * 0.3);
+            diamond(ctx, w / 2, -cardH / 2, 2.6, 4.7);
+          }
         } else if (p.index % 9 === 4) {
           const pulse = clamp(beat * 0.78 + treble * 0.55);
           const glow = p.size * (1.8 + pulse * 1.25);
@@ -2014,20 +2125,49 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       if (!source) return;
       const easing = this.focusProgress * (2 - this.focusProgress);
       const cx = lerp(source.x, width / 2, easing);
-      const cy = lerp(source.y, height * 0.49, easing);
-      const panelWidth = Math.min(width * 0.67, height * 0.57, 360);
+      const cy = lerp(source.y, height * 0.51, easing);
+      const panelWidth = Math.min(width * 0.82, height * 0.68, 350);
       const cardWidth = lerp(source.size * 2, panelWidth, easing);
       const cardHeight = cardWidth * 0.8;
+      const captionHeight = clamp(panelWidth * 0.23, 53, 73) * easing;
       ctx.save();
       ctx.globalAlpha = this.focusProgress;
       ctx.fillStyle = "rgba(3,11,18,.69)";
       ctx.fillRect(0, 0, width, height);
       halo(ctx, cx, cy, cardWidth * 1.05, "rgba(94,147,145,.25)");
       ctx.translate(cx, cy);
-      ctx.rotate(lerp(source.twist, -0.025, easing));
+      ctx.rotate(lerp(source.twist, -0.015, easing));
       ctx.shadowColor = "rgba(21,49,35,0.75)";
       ctx.shadowBlur = 21;
-      ctx.drawImage(this.cards[this.focusMemory], -cardWidth / 2, -cardHeight / 2, cardWidth, cardHeight);
+      const top = -(cardHeight + captionHeight) / 2;
+      ctx.fillStyle = "#e6f6e8";
+      ctx.fillRect(-cardWidth / 2, top, cardWidth, cardHeight + captionHeight);
+      ctx.shadowBlur = 0;
+      ctx.drawImage(this.cards[this.focusMemory], -cardWidth / 2, top, cardWidth, cardHeight);
+      if (easing > 0.55) {
+        const { title, line, stamp } = this.memories[this.focusMemory];
+        const left = -cardWidth * 0.42;
+        const baseline = top + cardHeight + captionHeight * 0.16;
+        ctx.globalAlpha *= (easing - 0.55) / 0.45;
+        ctx.fillStyle = "#284843";
+        ctx.font = `600 ${clamp(panelWidth * 0.078, 16, 25)}px "Songti SC", "Noto Serif CJK SC", serif`;
+        ctx.fillText(title, left, baseline);
+        ctx.fillStyle = "#90613d";
+        ctx.font = `${clamp(panelWidth * 0.073, 14, 23)}px serif`;
+        ctx.textAlign = "right";
+        ctx.fillText(stamp, -left, baseline);
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#405750";
+        const bodySize = clamp(panelWidth * 0.053, 14, 17);
+        ctx.font = `${bodySize}px system-ui, sans-serif`;
+        const bodyWidth = cardWidth * 0.84;
+        const breakAt = line.indexOf("，") + 1;
+        if (breakAt && ctx.measureText(line).width > bodyWidth) {
+          const firstLine = baseline + captionHeight * 0.37;
+          ctx.fillText(line.slice(0, breakAt), left, firstLine, bodyWidth);
+          ctx.fillText(line.slice(breakAt), left, firstLine + bodySize * 1.2, bodyWidth);
+        } else ctx.fillText(line, left, baseline + captionHeight * 0.49, bodyWidth);
+      }
       ctx.restore();
     }
 
@@ -2229,7 +2369,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       }
     }
 
-    videoScene({ t, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera }) {
+    videoScene({ t, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera, bellGame, bellTarget, onBellImpact }) {
       const { ctx, width, height } = this;
       const media = canDraw(video) ? video : canDraw(camera) ? camera : null;
       if (media) {
@@ -2257,7 +2397,33 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       if (snowEnabled) this.drawSnow(t, dt, beat, bass, intensity, gesture.active ? handX / width : 0.5);
 
       ctx.globalCompositeOperation = "source-over";
-      if (heat > 0.025) this.drawSnowball(handX, handY, heat, t);
+      const targetRadius = clamp(Math.min(width, height) * 0.052, 18, 39);
+      const aimX = gesture.cameraSpace ? clamp(0.5 + (handX / width - 0.5) * 1.35, 0.04, 0.96) : clamp(x);
+      const aimY = gesture.cameraSpace ? clamp(handY / height - 0.18, 0.08, 0.87) : clamp(y);
+      const directAim = bellTarget && !gesture.cameraSpace;
+      const launchX = directAim ? (0.5 + (aimX - 0.5) / 1.35) * width : handX;
+      const launchY = directAim ? clamp(aimY + 0.18, 0.04, 0.96) * height : handY;
+      if (bellTarget) {
+        this.drawBellTarget(bellTarget.x * width, bellTarget.y * height, targetRadius, t);
+        if (gesture.active && !gesture.id && !this.projectile) {
+          const ax = aimX * width, ay = aimY * height;
+          const aligned = Math.hypot(ax - bellTarget.x * width, ay - bellTarget.y * height) <= targetRadius + this.snowballRadius(heat) * 0.35;
+          ctx.save();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = aligned ? "#a5ffcf" : "#ffedb6";
+          ctx.shadowColor = "#332216";
+          ctx.shadowBlur = 3;
+          ctx.beginPath();
+          ctx.arc(ax, ay, 8, 0, TAU);
+          ctx.moveTo(ax - 3, ay);
+          ctx.lineTo(ax + 3, ay);
+          ctx.moveTo(ax, ay - 3);
+          ctx.lineTo(ax, ay + 3);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      if (heat > 0.025) this.drawSnowball(launchX, launchY, heat, t);
       if (gesture.id && gesture.id !== this.lastLaunchId) {
         this.lastLaunchId = gesture.id;
         const end = position({ ...gesture, x: x + (gesture.dx ?? 0), y: y + (gesture.dy ?? 0) });
@@ -2267,17 +2433,60 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
           : Math.atan2(handY - height * 0.68, handX - width * 0.5);
         const strength = clamp(gesture.strength ?? 0.1);
         const speed = Math.max(310, Math.min(width, height) * (0.95 + strength * 0.92));
-        this.projectile = { x: handX, y: handY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, radius: this.snowballRadius(strength) };
+        this.projectile = { x: launchX, y: launchY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, radius: this.snowballRadius(strength) };
+        if (bellTarget) this.projectile.aim = { x: aimX, y: aimY, startX: launchX / width, startY: launchY / height, duration: 0.48 };
       }
-      if (this.projectile) this.drawProjectile(dt);
+      if (this.projectile) this.drawProjectile(dt, bellTarget, targetRadius, onBellImpact);
+      if (this.bellImpact) this.drawBellImpact(dt, targetRadius);
       ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = 1;
+      if (bellGame) return;
       if (frostClear) {
         const tip = position(frostClear);
         this.handMark(tip.x, tip.y, "#e8f7fa", 0.7, 8);
       } else if (gesture.active && !gesture.id && heat <= 0.025) {
         this.handMark(handX, handY, "#e8f7fa", 0.41, 9);
       }
+    }
+
+    drawBellTarget(x, y, radius, t) {
+      const { ctx } = this;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.sin(t * 2) * 0.07);
+      ctx.fillStyle = "rgba(16,35,43,.67)";
+      ctx.strokeStyle = "#efcd88";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 1.23, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.drawImage(this.bell, -radius * 1.46, -radius * 1.46, radius * 2.92, radius * 2.92);
+      ctx.restore();
+    }
+
+    drawBellImpact(dt, radius) {
+      const impact = this.bellImpact;
+      impact.age += dt;
+      const phase = clamp(impact.age / 0.52);
+      const { ctx, width, height } = this;
+      ctx.save();
+      ctx.translate(impact.x * width, impact.y * height);
+      ctx.globalAlpha = 1 - phase;
+      ctx.lineWidth = 2 * (1 - phase) + 0.5;
+      ctx.strokeStyle = impact.hit ? "#ffdc84" : "#e0f2fc";
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * (0.55 + phase * 1.5), 0, TAU);
+      ctx.stroke();
+      for (let i = 0; i < 9; i++) {
+        const angle = i * TAU / 9;
+        const distance = radius * (0.8 + phase * (1.3 + i % 3 * 0.25));
+        const size = radius * (0.28 - phase * 0.13);
+        ctx.drawImage(impact.hit ? this.sprites.gold : this.sprites.snow, Math.cos(angle) * distance - size,
+          Math.sin(angle) * distance - size + phase * phase * radius * 0.4, size * 2, size * 2);
+      }
+      ctx.restore();
+      if (phase >= 1) this.bellImpact = null;
     }
 
     drawSnow(t, dt, beat, bass, intensity, handX) {
@@ -2559,16 +2768,24 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       this.drawPackedSnow(x, centerY, radius, opacity, Math.sin(t * 1.88) * 0.16);
     }
 
-    drawProjectile(dt) {
+    drawProjectile(dt, bellTarget, targetRadius, onBellImpact) {
       const { ctx, projectile } = this;
-      const now = projectile.age += dt;
+      const aim = projectile.aim;
+      if (aim) {
+        projectile.x = aim.startX * this.width;
+        projectile.y = aim.startY * this.height;
+        projectile.vx = (aim.x * this.width - projectile.x) / aim.duration;
+        projectile.vy = (aim.y * this.height - projectile.y) / aim.duration - 180 * aim.duration;
+      }
+      projectile.age += dt;
+      const now = aim ? Math.min(projectile.age, aim.duration) : projectile.age;
       const x = projectile.x + projectile.vx * now;
       const y = projectile.y + projectile.vy * now + 180 * now * now;
       if (now > 1.05) {
         this.projectile = null;
         return;
       }
-      const radius = projectile.radius * (1 - now * 0.38);
+      const radius = projectile.radius * (aim ? 1 - 0.65 * now / aim.duration : 1 - now * 0.38);
       const alpha = clamp((1.05 - now) / 0.29);
       const dispersal = clamp(now / 0.46);
       this.drawSnowDust(projectile.x, projectile.y, projectile.radius * (0.83 + dispersal * 2.16),
@@ -2596,6 +2813,14 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       }
       ctx.globalAlpha = 1;
       this.drawPackedSnow(x, y, radius, alpha, now * (projectile.vx < 0 ? -1 : 1) * 5.4);
+      if (aim && now >= aim.duration) {
+        this.projectile = null;
+        if (bellTarget) {
+          const hit = Math.hypot(bellTarget.x * this.width - x, bellTarget.y * this.height - y) <= targetRadius + radius;
+          this.bellImpact = { x: x / this.width, y: y / this.height, age: 0, hit };
+          onBellImpact?.(hit);
+        }
+      }
     }
 
     drawInstrumentBackdrop() {
@@ -3448,6 +3673,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   };
   const fingerHints = { hint: '点琴键或按数字键 1–5 试弹', live: '伸出手指发声 · 多指可以合奏', surface: '按回车试音，数字键 1 到 5 弹奏' };
   const fingerIntervals = [0, 2, 4, 7, 9];
+  const bellPhrase = [2, 2, 2, 2, 2, 2, 2, 3, 0, 1, 2];
   const fingerFlashDuration = 230;
   const app = byId('app');
   const hero = byId('top');
@@ -3468,7 +3694,14 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   const photoButton = byId('photo');
   const spreadButton = byId('tree-spread');
   const memoryButton = byId('memory');
+  const memoryCount = byId('memory-count');
+  const memoryNavigation = byId('memory-navigation');
+  const previousCard = byId('memory-previous');
+  const followingCard = byId('memory-next');
   const snowButton = byId('snow-toggle');
+  const bellGameButton = byId('snow-bell-game');
+  const bellScore = byId('snow-bell-score');
+  const bellTargets = [{ x: 0.28, y: 0.39, label: '左侧' }, { x: 0.72, y: 0.46, label: '右侧' }, { x: 0.52, y: 0.27, label: '上方' }];
   const frostButton = byId('frost-toggle');
   const resetButton = byId('snow-reset');
   const mirrorButton = byId('mirror');
@@ -3477,6 +3710,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   const pads = Array.from(document.querySelectorAll('[data-pad]'));
   const fingerKeys = Array.from(document.querySelectorAll('[data-finger-key]'));
   const fingerNotes = fingerKeys.map((key) => key.querySelector('b').textContent);
+  const melodyToggle = byId('melody-toggle');
+  const melodyScore = byId('melody-score');
+  const melodyReplay = byId('melody-replay');
   const instrumentButtons = Array.from(document.querySelectorAll('[data-instrument-style]'));
   const instrumentGuides = Array.from(document.querySelectorAll('[data-instrument-guide]'));
   const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
@@ -3491,6 +3727,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   const motion = { x: 0.5, y: 0.55, dx: 0, dy: 0, speed: 0, tracked: false, at: 0, vectorAt: -Infinity, cameraSpace: true };
   let mode = 'music';
   let instrumentMode = 'fingers';
+  let melodyPosition = null;
   let fingerInputRevision = 0;
   const heldFingerNotes = new Map();
   const keyFlashUntil = new Float64Array(5);
@@ -3511,10 +3748,17 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   let memory = null;
   let memorySource = null;
   let lastMemory = -1;
+  const discoveredMemories = new Set();
+  let pinchTarget = null;
+  let pinchTargetSince = 0;
+  let lastMemoryHold = -Infinity;
   let snowEnabled = true;
   let frostEnabled = true;
   let mirrorCamera = true;
   let snowReset = 0;
+  let bellHits = null;
+  let bellInFlight = false;
+  let bellFist = null;
   let charge = 0;
   let chargeStart = null;
   let chargeLastFist = -Infinity;
@@ -3596,6 +3840,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   function updateControls() {
     byId('drum-pads').hidden = instrumentMode !== 'glide';
     byId('finger-keys').hidden = instrumentMode !== 'fingers';
+    melodyToggle.hidden = instrumentMode !== 'fingers';
     for (const button of instrumentButtons) button.setAttribute('aria-pressed', String(button.dataset.instrumentStyle === instrumentMode));
     for (const guide of instrumentGuides) guide.hidden = guide.dataset.instrumentGuide !== instrumentMode;
     recordButton.hidden = mode !== 'instrument';
@@ -3606,6 +3851,13 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       memoryButton.setAttribute('aria-pressed', String(memory !== null));
       const label = memoryButton.querySelector('span');
       if (label) label.textContent = memory === null ? '查看明信片' : '关闭明信片';
+      memoryNavigation.hidden = mode !== 'music' || memory === null;
+      const total = renderer.memoryCount;
+      memoryCount.hidden = !total || (!scattered && !discoveredMemories.size);
+      if (!memoryCount.hidden) {
+        memoryCount.textContent = discoveredMemories.size === total
+          ? `已集齐 ${total}/${total}` : `已发现 ${discoveredMemories.size}/${total}`;
+      }
     }
     for (const [button, active] of [[snowButton, snowEnabled], [frostButton, frostEnabled], [mirrorButton, mirrorCamera]]) {
       if (!button) continue;
@@ -3737,6 +3989,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       notice('请先结束录制，再切换效果。');
       return false;
     }
+    if (melodyPosition !== null) setMelody(null);
     audio.voice({ midi: 60, volume: 0, active: false });
     fingerInputRevision++;
     heldFingerNotes.clear();
@@ -3755,7 +4008,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     pointer.down = false;
     pointer.treeTap = null;
     setMemory(null);
-    resetSnow();
+    if (bellHits !== null) setBellGame(false);
+    else resetSnow();
     if (cameraState !== 'error' && cameraState !== 'requesting' && cameraState !== 'loading') notice();
     if (beatRequested) void setBeat(true, next);
     updateControls();
@@ -3763,6 +4017,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   }
 
   function positionFromEvent(event) {
+    if (pointer.down && pointer.owner !== event.pointerId) return;
+    if (pointer.treeTap && pointer.treeTap.id !== event.pointerId) return;
     const area = surface.getBoundingClientRect();
     const x = clamp((event.clientX - area.left) / area.width);
     const y = clamp((event.clientY - area.top) / area.height);
@@ -3792,6 +4048,41 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     burst = 0.92;
   }
 
+  function setMelody(position) {
+    melodyPosition = position;
+    const active = position !== null;
+    const finished = position === bellPhrase.length;
+    melodyScore.hidden = !active;
+    melodyToggle.setAttribute('aria-expanded', String(active));
+    melodyToggle.textContent = active ? '退出跟弹' : '跟弹《铃儿响叮当》';
+    melodyReplay.hidden = !finished;
+    const target = active && !finished ? bellPhrase[position] : -1;
+    fingerKeys.forEach((key, finger) => key.classList.toggle('melody-next', finger === target));
+    if (!active) return;
+    const notes = byId('melody-notes');
+    if (!notes.children.length) {
+      for (const finger of bellPhrase) {
+        const note = document.createElement('span');
+        note.textContent = fingerNotes[finger];
+        notes.appendChild(note);
+      }
+    }
+    Array.from(notes.children).forEach((note, index) => {
+      note.dataset.step = index < position ? 'played' : index === position ? 'next' : 'waiting';
+    });
+    byId('melody-count').textContent = `${position} / ${bellPhrase.length}`;
+    const repeatTip = position > 0 && bellPhrase[position - 1] === target && cameraState === 'ready' ? '，收回再伸' : '';
+    byId('melody-cue').textContent = finished ? '弹完了！可以再来一次。'
+      : `第 ${position + 1} 音 · ${fingerNotes[target]}（${fingerKeys[target].querySelector('span').textContent}）${repeatTip}`;
+  }
+
+  function matchMelody(onsets) {
+    if (melodyPosition === null || melodyPosition >= bellPhrase.length || !onsets) return;
+    const target = bellPhrase[melodyPosition];
+    if (onsets === (1 << target)) setMelody(melodyPosition + 1);
+    else byId('melody-cue').textContent = `试试单独弹 ${fingerNotes[target]}（${fingerKeys[target].querySelector('span').textContent}）· 第 ${melodyPosition + 1} 音`;
+  }
+
   async function triggerFingerKey(finger) {
     if (mode !== 'instrument' || instrumentMode !== 'fingers') return;
     const revision = fingerInputRevision;
@@ -3802,6 +4093,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         if (revision !== fingerInputRevision || !audio.fingerNote(pitch)) return;
       }
       keyFlashUntil[finger] = performance.now() + fingerFlashDuration;
+      matchMelody(1 << finger);
     } catch {
       if (revision === fingerInputRevision) notice('无法播放音符，请再点一次琴键。', { error: true });
     }
@@ -3809,6 +4101,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 
   function switchInstrumentStyle(next) {
     if (next === instrumentMode) return;
+    if (melodyPosition !== null) setMelody(null);
     instrumentMode = next;
     fingerInputRevision++;
     heldFingerNotes.clear();
@@ -3826,19 +4119,35 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     burst = 0.88;
     spreadButton.dataset.state = scattered ? 'open' : 'closed';
     spreadButton.querySelector('span').textContent = scattered ? '聚合' : '散开';
+    updateControls();
   }
 
   function setMemory(index, source = null) {
     if (memory === index && memorySource === source) return;
     memory = index;
     memorySource = source;
-    if (index !== null) lastMemory = index;
+    if (index !== null) {
+      lastMemory = index;
+      discoveredMemories.add(index);
+      const card = renderer.memories[index];
+      const progress = discoveredMemories.size === renderer.memoryCount ? '圣诞明信片已全部集齐。' : `已发现 ${discoveredMemories.size} 张。`;
+      byId('memory-narration').textContent = `${card.title}。${card.line}${progress}`;
+    } else {
+      byId('memory-narration').textContent = '';
+      pinchTarget = null;
+      if (document.activeElement === previousCard || document.activeElement === followingCard) memoryButton.focus({ preventScroll: true });
+    }
     updateControls();
   }
 
-  function nextMemory(direction = 1) {
+  function nextMemory(direction = 1, preferUnread = false) {
     const count = renderer.memoryCount;
-    if (count > 0) setMemory((lastMemory + direction + count) % count, 'pointer');
+    if (!count) return;
+    let next = (lastMemory + direction + count) % count;
+    if (preferUnread && discoveredMemories.size < count) {
+      while (discoveredMemories.has(next)) next = (next + direction + count) % count;
+    }
+    setMemory(next, 'pointer');
   }
 
   function touchTree() {
@@ -3849,6 +4158,8 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   }
 
   function resetSnow() {
+    bellInFlight = false;
+    bellFist = null;
     charge = 0;
     chargeStart = null;
     chargeLastFist = -Infinity;
@@ -3857,8 +4168,44 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     snowReset++;
   }
 
+  function setBellGame(enabled) {
+    resetSnow();
+    bellHits = enabled ? 0 : null;
+    bellGameButton.setAttribute('aria-pressed', String(enabled));
+    bellGameButton.textContent = enabled ? '退出投铃' : '雪球投铃';
+    bellScore.hidden = !enabled;
+    bellScore.textContent = enabled ? '0 / 3 · 瞄准左侧铃铛' : '';
+    resetButton.querySelector('span').textContent = enabled ? '重新投铃' : '重来';
+    if (mode !== 'video') return;
+    surface.setAttribute('aria-label', enabled ? '方向键移动准星，按住回车或空格蓄雪，松开投铃' : modes.video.surface);
+    if (enabled) {
+      Object.assign(pointer, { x: 0.5, y: 0.65, dx: 0, dy: 0, down: false });
+      startSound();
+    }
+  }
+
+  function onBellImpact(hit) {
+    if (!bellInFlight || bellHits === null) return;
+    bellInFlight = false;
+    if (hit) {
+      audio.fingerNote([79, 83, 86][bellHits]);
+      bellHits++;
+    }
+    if (bellHits === bellTargets.length) {
+      bellScore.textContent = '三只铃铛都响了';
+      resetButton.querySelector('span').textContent = '再玩一轮';
+    } else {
+      bellScore.textContent = (hit ? '命中' : '投偏了') + ' · ' + bellHits + ' / 3 · 瞄准' + bellTargets[bellHits].label + '铃铛';
+    }
+  }
+
   function fire(origin) {
-    if (charge < 0.025) return;
+    if (charge < 0.025 || bellInFlight || bellHits === bellTargets.length) return;
+    if (bellTargets[bellHits]) {
+      if (origin.cameraSpace && bellFist) origin = bellFist;
+      bellInFlight = true;
+    }
+    bellFist = null;
     const moving = performance.now() - origin.vectorAt < 425;
     launch = { x: origin.x, y: origin.y, dx: moving ? origin.dx : 0, dy: moving ? origin.dy : 0,
       cameraSpace: Boolean(origin.cameraSpace), id: ++launchId, strength: charge, active: true, pinch: 0.2 };
@@ -3870,6 +4217,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 
   function playFingers(left, right, now, speed) {
     const fingers = [];
+    let onsets = 0;
     for (const [hand, root] of [[left, 55], [right, 67]]) {
       if (!hand) continue;
       for (const [finger, interval] of fingerIntervals.entries()) {
@@ -3882,6 +4230,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         }
         if (!heldFingerNotes.has(key)) {
           if (!audio.fingerNote(root + interval)) continue;
+          onsets |= 1 << finger;
           keyFlashUntil[finger] = now + fingerFlashDuration;
         }
         heldFingerNotes.set(key, now);
@@ -3889,6 +4238,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     }
     // A brief tracking dropout does not replay a held chord.
     for (const [key, seen] of heldFingerNotes) if (now - seen > 140) heldFingerNotes.delete(key);
+    matchMelody(onsets);
     return { instrumentMode: 'fingers', fingers, speed };
   }
 
@@ -3916,6 +4266,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     charge = 0;
     chargeStart = null;
     chargeLastFist = -Infinity;
+    bellFist = null;
     if (mode === 'instrument' && instrumentMode === 'glide') {
       audio.voice({ midi: 60, volume: 0, active: false });
     }
@@ -3982,31 +4333,55 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
         memoryCursor = { x: cameraHand.pinchX, y: cameraHand.pinchY };
         const hit = renderer.pickMemory?.(memoryCursor.x, memoryCursor.y);
         memoryCursor.hot = Number.isInteger(hit);
-        if (cameraHand.newPinch && memoryCursor.hot) setMemory(hit, 'camera');
+        memoryCursor.index = hit;
+        if (cameraHand.pinched && memoryCursor.hot && memory === null) {
+          if (pinchTarget !== hit) { pinchTarget = hit; pinchTargetSince = now; }
+          if (cameraHand.newPinch || (cameraHand.fresh && now - pinchTargetSince >= 150)) setMemory(hit, 'camera');
+        } else pinchTarget = null;
+      } else pinchTarget = null;
+      if (memorySource === 'camera') {
+        if (cameraHand.pinched && cameraHand.fresh) lastMemoryHold = now;
+        else if (!cameraHand.pinched && now - lastMemoryHold > 220) setMemory(null);
       }
-      if (memorySource === 'camera' && !cameraHand.pinched) setMemory(null);
       if (memory !== null) hint = memorySource === 'camera' ? '松开指尖返回' : '点击画面或按退出键返回 · 左右键翻看';
-      else if (cameraHand.active && cameraHand.pinched) hint = '在明信片上方捏合';
-      else if (scattered) hint = cameraState === 'ready' ? '握拳聚合 · 捏合查看明信片' : '再次点击聚合 · 点击明信片放大';
+      else if (cameraHand.active && cameraHand.pinched) hint = '保持捏合，移到一张明信片上';
+      else if (scattered) {
+        const target = discoveredMemories.size === renderer.memoryCount ? '明信片' : '带星光的明信片';
+        hint = cameraState === 'ready' ? `捏住${target} · 握拳收回星云` : `点击${target} · 点击空处收回星云`;
+      }
     } else if (mode === 'video') {
       if (cameraHand.active) control = { ...cameraHand, cameraSpace: true };
-      if (pointer.down) {
+      if (bellInFlight || bellHits === bellTargets.length) {
+        charge = 0;
+        chargeStart = null;
+      } else if (pointer.down) {
         charge = clamp((now - pointer.since) / 1300 + 0.09);
         control = pointer;
       } else if (cameraHand.fist) {
         chargeStart = chargeStart ?? now;
         chargeLastFist = now;
         charge = clamp((now - chargeStart) / 1300 + 0.09);
+        if (bellHits !== null) bellFist = { ...motion };
       } else if (cameraHand.open && chargeStart !== null && now - chargeLastFist < 750) {
         fire(motion);
       } else if (chargeStart !== null && now - chargeLastFist >= 750) {
         chargeStart = null;
         charge = 0;
+        bellFist = null;
+      } else if (bellFist && chargeStart !== null) {
+        control = { ...bellFist, active: true };
       }
-      if (frostEnabled && cameraHand.point && !pointer.down) frostClear = { x: cameraHand.indexX, y: cameraHand.indexY, cameraSpace: true };
-      else if (frostEnabled && !cameraHand.active && pointer.active && !pointer.down) frostClear = pointer;
-      if (launch && burst > 0.7) control = launch;
-      if (charge >= 1) hint = '蓄雪完成 · 张掌发射';
+      if (frostEnabled && bellHits === null && !pointer.down) {
+        if (cameraHand.point) frostClear = { x: cameraHand.indexX, y: cameraHand.indexY, cameraSpace: true };
+        else if (!cameraHand.active && pointer.active) frostClear = pointer;
+      }
+      if (launch && (burst > 0.7 || (bellInFlight && renderer.lastLaunchId !== launch.id))) control = launch;
+      if (bellHits === bellTargets.length) hint = '三只铃铛都响了 · 选择「再玩一轮」可重新挑战';
+      else if (bellInFlight) hint = '雪球飞出';
+      else if (bellHits !== null) hint = cameraState === 'ready' && !pointer.down
+        ? '握拳移动准星，对准铃铛后张掌'
+        : '按住铃铛，松手投球 · 也可用方向键瞄准、空格投球';
+      else if (charge >= 1) hint = pointer.down ? '蓄雪完成 · 松开发射' : '蓄雪完成 · 张掌发射';
       else if (charge > 0) hint = `正在蓄雪 · ${Math.round(charge * 100)}%`;
       else if (burst > 0.3) hint = '雪球已发射';
     } else {
@@ -4022,7 +4397,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       const paintDt = lastPaint ? Math.min(0.08, (now - lastPaint) / 1000) : dt;
       renderer.draw({ mode, time: now / 1000, dt: paintDt, audio: metrics, gesture: control, charge, burst, scattered, hands: cameraHand.hands,
         camera: camera.srcObject ? camera : null, intensity: 0.87, reduceMotion: reduced.matches, frostClear, instrumentMetrics,
-        memory, memoryCursor, snowEnabled, frostEnabled, mirrorCamera, snowReset });
+        memory, memoryCursor, discoveredMemories, snowEnabled, frostEnabled, mirrorCamera, snowReset, bellGame: bellHits !== null, bellTarget: bellTargets[bellHits], onBellImpact });
       paintCost += (performance.now() - started - paintCost) * 0.16;
       slowerPaint = paintCost > (slowerPaint ? 7 : 12);
       const interval = slowerPaint ? 1000 / 30 : 1000 / 60;
@@ -4031,11 +4406,9 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
     }
     if (heroVisible) updateHolidayPulse(metrics, now, dt);
     burst = Math.max(0, burst - dt * 2.9);
-    if (burst === 0) launch = null;
+    if (burst === 0 && !bellInFlight) launch = null;
     if (now - lastUI > 54) {
       if (gestureStatus.textContent !== hint) gestureStatus.textContent = hint;
-      const hideHint = cameraState === 'ready' && hint === activeHints.live;
-      if (gestureStatus.hidden !== hideHint) gestureStatus.hidden = hideHint;
       if (cameraState === 'ready') {
         const count = cameraHand.hands.length;
         const status = count ? `实时 · ${count} 只手` : '实时 · 请把手移入画面';
@@ -4092,15 +4465,32 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   }
 
   for (const [index, tab] of tabs.entries()) {
-    tab.addEventListener('click', () => switchMode(tab.dataset.mode));
+    tab.addEventListener('click', () => selectMode(tab.dataset.mode));
     tab.addEventListener('keydown', (event) => {
       const keys = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 };
       const next = tabs[keys[event.key]];
       if (!next) return;
       event.preventDefault();
-      if (switchMode(next.dataset.mode)) next.focus();
+      if (selectMode(next.dataset.mode)) next.focus();
     });
   }
+  function selectMode(next) {
+    if (!switchMode(next)) return false;
+    if (window.location?.href && window.history && window.location.protocol !== 'file:') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('scene') !== next) {
+        url.searchParams.set('scene', next);
+        window.history.replaceState(window.history.state, '', url);
+      }
+    }
+    return true;
+  }
+  function restoreScene() {
+    const scene = window.location?.search && new URLSearchParams(window.location.search).get('scene');
+    if (Object.hasOwn(modes, scene)) switchMode(scene);
+  }
+  restoreScene();
+  window.addEventListener('popstate', restoreScene);
   cameraButton.addEventListener('pointerenter', prepareCamera, { once: true });
   cameraButton.addEventListener('focus', prepareCamera, { once: true });
   for (const button of shapeButtons) {
@@ -4162,14 +4552,36 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   window.addEventListener('pageshow', requestFrame);
   pads.forEach((pad, index) => pad.addEventListener('click', () => triggerPad(index)));
   fingerKeys.forEach((key, index) => key.addEventListener('click', () => { void triggerFingerKey(index); }));
+  melodyToggle.addEventListener('click', () => {
+    fingerInputRevision++;
+    if (melodyPosition !== null) setMelody(null);
+    else { startSound(); setMelody(0); }
+  });
+  melodyReplay.addEventListener('click', () => {
+    fingerInputRevision++;
+    setMelody(0);
+    melodyToggle.focus();
+  });
   instrumentButtons.forEach((button) => button.addEventListener('click', () => switchInstrumentStyle(button.dataset.instrumentStyle)));
   recordButton.addEventListener('click', () => { void toggleRecord(); });
   spreadButton.addEventListener('click', () => { setMemory(null); scatter(); });
-  memoryButton?.addEventListener('click', () => { if (memory === null) nextMemory(); else setMemory(null); });
+  memoryButton?.addEventListener('click', () => { if (memory === null) nextMemory(1, true); else setMemory(null); });
+  previousCard.addEventListener('click', () => nextMemory(-1));
+  followingCard.addEventListener('click', () => nextMemory(1));
   snowButton?.addEventListener('click', () => { snowEnabled = !snowEnabled; updateControls(); });
+  bellGameButton.addEventListener('click', (event) => {
+    setBellGame(bellHits === null);
+    if (bellHits !== null && event.detail === 0) surface.focus({ preventScroll: true });
+  });
   frostButton?.addEventListener('click', () => { frostEnabled = !frostEnabled; updateControls(); });
   mirrorButton?.addEventListener('click', () => { mirrorCamera = !mirrorCamera; resetSnow(); updateControls(); });
-  resetButton?.addEventListener('click', resetSnow);
+  resetButton?.addEventListener('click', (event) => {
+    if (bellHits === null) resetSnow();
+    else {
+      setBellGame(true);
+      if (event.detail === 0) surface.focus({ preventScroll: true });
+    }
+  });
   photoButton.addEventListener('click', () => {
     if (stage.dataset.camera !== 'on') return;
     canvas.toBlob((photo) => {
@@ -4179,7 +4591,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
 
   surface.addEventListener('pointermove', positionFromEvent);
   surface.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || pointer.down || pointer.treeTap) return;
     positionFromEvent(event);
     if (mode === 'music') {
       pointer.treeTap = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
@@ -4190,12 +4602,17 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       return;
     }
     surface.setPointerCapture(event.pointerId);
-    Object.assign(pointer, { down: true, since: performance.now(), dx: 0, dy: 0, vectorAt: -Infinity });
+    Object.assign(pointer, { down: true, owner: event.pointerId, since: performance.now(), dx: 0, dy: 0, vectorAt: -Infinity });
     chargeStart = null;
     charge = 0;
     if (mode === 'instrument') startSound();
   });
-  surface.addEventListener('pointerleave', () => { if (!pointer.down) { pointer.active = false; pointer.treeTap = null; } });
+  surface.addEventListener('pointerleave', (event) => {
+    if (!pointer.down && (!pointer.treeTap || pointer.treeTap.id === event.pointerId)) {
+      pointer.active = false;
+      pointer.treeTap = null;
+    }
+  });
   surface.addEventListener('pointerup', (event) => {
     if (pointer.treeTap && pointer.treeTap.id === event.pointerId) {
       positionFromEvent(event);
@@ -4204,26 +4621,41 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
       if (event.pointerType === 'touch') pointer.active = false;
       return;
     }
-    if (!pointer.down) return;
+    if (!pointer.down || pointer.owner !== event.pointerId) return;
     positionFromEvent(event);
     if (mode === 'video') { charge = Math.max(charge, 0.085); fire(pointer); }
     pointer.down = false;
     if (event.pointerType === 'touch') pointer.active = false;
   });
-  surface.addEventListener('pointercancel', cancelStagePointer);
-  surface.addEventListener('lostpointercapture', () => { if (pointer.down) cancelStagePointer(); });
+  const cancelPointer = (event) => {
+    if ((pointer.down && pointer.owner === event.pointerId) || pointer.treeTap?.id === event.pointerId) cancelStagePointer();
+  };
+  surface.addEventListener('pointercancel', cancelPointer);
+  surface.addEventListener('lostpointercapture', cancelPointer);
   surface.addEventListener('keydown', (event) => {
-    if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat) return;
+    if (mode === 'video' && bellTargets[bellHits]) {
+      const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      if (moves[event.key]) {
+        event.preventDefault();
+        pointer.active = true;
+        pointer.x = clamp(pointer.x + moves[event.key][0] * 0.035);
+        pointer.y = clamp(pointer.y + moves[event.key][1] * 0.035);
+        return;
+      }
+    }
+    if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat || pointer.down) return;
     event.preventDefault();
     if (mode === 'music') { if (memory !== null) setMemory(null); else scatter(); return; }
     if (mode === 'instrument' && instrumentMode === 'fingers') { void triggerFingerKey(2); return; }
-    Object.assign(pointer, { active: true, down: true, x: 0.5, y: 0.55, dx: 0, dy: 0, since: performance.now(), vectorAt: -Infinity });
+    const useAim = mode === 'video' && Boolean(bellTargets[bellHits]);
+    pointer.owner = event.key;
+    Object.assign(pointer, { active: true, down: true, x: useAim ? pointer.x : 0.5, y: useAim ? pointer.y : 0.55, dx: 0, dy: 0, since: performance.now(), vectorAt: -Infinity });
     chargeStart = null;
     charge = 0;
     if (mode === 'instrument') startSound();
   });
   surface.addEventListener('keyup', (event) => {
-    if ((event.key !== 'Enter' && event.key !== ' ') || !pointer.down) return;
+    if ((event.key !== 'Enter' && event.key !== ' ') || !pointer.down || pointer.owner !== event.key) return;
     if (mode === 'video') { charge = Math.max(charge, 0.085); fire(pointer); }
     pointer.down = false;
   });
@@ -4231,7 +4663,7 @@ button:focus-visible, a:focus-visible, .stage-input:focus-visible { outline: 2px
   document.addEventListener('keydown', (event) => {
     if (mode === 'music' && memory !== null && event.target.closest?.('#studio')) {
       if (event.key === 'Escape') { setMemory(null); return; }
-      const targetAllowsNavigation = event.target === surface || event.target === memoryButton;
+      const targetAllowsNavigation = event.target === surface || event.target === memoryButton || event.target === previousCard || event.target === followingCard;
       if (targetAllowsNavigation && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
         event.preventDefault();
         nextMemory(event.key === 'ArrowLeft' ? -1 : 1);

@@ -77,6 +77,12 @@
             <span id="tree-hand-pose">把手放进画面</span>
           </div>
           <div class="stage-message" id="stage-message" role="status" hidden></div>
+          <span class="snow-bell-score" id="snow-bell-score" role="status" hidden></span>
+          <div class="melody-score" id="melody-score" hidden>
+            <div class="melody-score-head"><b>铃儿响叮当</b><span id="melody-count"></span></div>
+            <div class="melody-notes" id="melody-notes" aria-hidden="true"></div>
+            <div id="melody-cue" role="status" aria-live="polite" aria-atomic="true"></div>
+          </div>
         </section>
         <div class="stage-cue"><span class="gesture-status" id="gesture-status">点击画面可试散开</span></div>
         <div class="stage-dock">
@@ -99,17 +105,27 @@
               <button data-finger-key="3" type="button" title="数字键 4"><b>sol</b><span>无名指</span></button>
               <button data-finger-key="4" type="button" title="数字键 5"><b>la</b><span>小指</span></button>
             </div>
+            <button class="utility melody-toggle" id="melody-toggle" type="button" aria-controls="melody-score" aria-expanded="false">跟弹《铃儿响叮当》</button>
+            <button class="utility" id="melody-replay" type="button" hidden>再弹一次</button>
             <div id="drum-pads" class="drum-pads" role="group" aria-label="键盘鼓垫" hidden>
               <button data-pad="0" type="button" title="快捷键 A">底鼓</button><button data-pad="1" type="button" title="快捷键 S">军鼓</button><button data-pad="2" type="button" title="快捷键 D">拍手</button><button data-pad="3" type="button" title="快捷键 F">踩镲</button>
             </div>
           </div>
           <div class="snow-tools" data-mode-tools="video" role="group" aria-label="雪境效果" hidden>
+            <button class="utility" type="button" id="snow-bell-game" aria-pressed="false">雪球投铃</button>
             <button class="utility" type="button" id="snow-toggle" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-snow"/></svg><span>轻雪</span></button><button class="utility" type="button" id="frost-toggle" aria-pressed="true"><span>雾镜</span></button><button class="utility" type="button" id="snow-reset"><span>重来</span></button><button class="utility" type="button" id="mirror" aria-pressed="true"><span>镜像</span></button>
             <button class="utility" type="button" id="photo" hidden><svg class="icon"><use href="#i-photo"/></svg><span>拍照</span></button>
           </div>
           <div class="controls">
             <button class="utility" type="button" id="tree-spread" data-mode-tools="music"><svg class="icon" aria-hidden="true"><use href="#i-spread"/></svg><span>散开</span></button>
-            <button class="utility" type="button" id="memory"><span>看明信片</span></button>
+            <div class="postcard-tools" data-mode-tools="music">
+              <button class="utility" type="button" id="memory"><span>查看明信片</span><small id="memory-count" hidden></small></button>
+              <div id="memory-navigation" class="postcard-navigation" role="group" aria-label="翻阅明信片" hidden>
+                <button id="memory-previous" class="utility" type="button">上一张</button>
+                <button id="memory-next" class="utility" type="button">下一张</button>
+              </div>
+              <span class="postcard-narration" aria-live="polite" aria-atomic="true" id="memory-narration"></span>
+            </div>
             <div class="beat-control">
               <button class="utility" type="button" id="beat-button" aria-pressed="false" title="播放原创圣诞节拍"><svg class="icon"><use href="#i-beat"/></svg><span>圣诞节拍</span></button>
               <span class="performance" id="performance" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>

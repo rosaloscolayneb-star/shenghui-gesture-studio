@@ -10,6 +10,7 @@
   };
   const fingerHints = { hint: '点琴键或按数字键 1–5 试弹', live: '伸出手指发声 · 多指可以合奏', surface: '按回车试音，数字键 1 到 5 弹奏' };
   const fingerIntervals = [0, 2, 4, 7, 9];
+  const bellPhrase = [2, 2, 2, 2, 2, 2, 2, 3, 0, 1, 2];
   const fingerFlashDuration = 230;
   const app = byId('app');
   const hero = byId('top');
@@ -30,7 +31,14 @@
   const photoButton = byId('photo');
   const spreadButton = byId('tree-spread');
   const memoryButton = byId('memory');
+  const memoryCount = byId('memory-count');
+  const memoryNavigation = byId('memory-navigation');
+  const previousCard = byId('memory-previous');
+  const followingCard = byId('memory-next');
   const snowButton = byId('snow-toggle');
+  const bellGameButton = byId('snow-bell-game');
+  const bellScore = byId('snow-bell-score');
+  const bellTargets = [{ x: 0.28, y: 0.39, label: '左侧' }, { x: 0.72, y: 0.46, label: '右侧' }, { x: 0.52, y: 0.27, label: '上方' }];
   const frostButton = byId('frost-toggle');
   const resetButton = byId('snow-reset');
   const mirrorButton = byId('mirror');
@@ -39,6 +47,9 @@
   const pads = Array.from(document.querySelectorAll('[data-pad]'));
   const fingerKeys = Array.from(document.querySelectorAll('[data-finger-key]'));
   const fingerNotes = fingerKeys.map((key) => key.querySelector('b').textContent);
+  const melodyToggle = byId('melody-toggle');
+  const melodyScore = byId('melody-score');
+  const melodyReplay = byId('melody-replay');
   const instrumentButtons = Array.from(document.querySelectorAll('[data-instrument-style]'));
   const instrumentGuides = Array.from(document.querySelectorAll('[data-instrument-guide]'));
   const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
@@ -53,6 +64,7 @@
   const motion = { x: 0.5, y: 0.55, dx: 0, dy: 0, speed: 0, tracked: false, at: 0, vectorAt: -Infinity, cameraSpace: true };
   let mode = 'music';
   let instrumentMode = 'fingers';
+  let melodyPosition = null;
   let fingerInputRevision = 0;
   const heldFingerNotes = new Map();
   const keyFlashUntil = new Float64Array(5);
@@ -73,10 +85,17 @@
   let memory = null;
   let memorySource = null;
   let lastMemory = -1;
+  const discoveredMemories = new Set();
+  let pinchTarget = null;
+  let pinchTargetSince = 0;
+  let lastMemoryHold = -Infinity;
   let snowEnabled = true;
   let frostEnabled = true;
   let mirrorCamera = true;
   let snowReset = 0;
+  let bellHits = null;
+  let bellInFlight = false;
+  let bellFist = null;
   let charge = 0;
   let chargeStart = null;
   let chargeLastFist = -Infinity;
@@ -158,6 +177,7 @@
   function updateControls() {
     byId('drum-pads').hidden = instrumentMode !== 'glide';
     byId('finger-keys').hidden = instrumentMode !== 'fingers';
+    melodyToggle.hidden = instrumentMode !== 'fingers';
     for (const button of instrumentButtons) button.setAttribute('aria-pressed', String(button.dataset.instrumentStyle === instrumentMode));
     for (const guide of instrumentGuides) guide.hidden = guide.dataset.instrumentGuide !== instrumentMode;
     recordButton.hidden = mode !== 'instrument';
@@ -168,6 +188,13 @@
       memoryButton.setAttribute('aria-pressed', String(memory !== null));
       const label = memoryButton.querySelector('span');
       if (label) label.textContent = memory === null ? '查看明信片' : '关闭明信片';
+      memoryNavigation.hidden = mode !== 'music' || memory === null;
+      const total = renderer.memoryCount;
+      memoryCount.hidden = !total || (!scattered && !discoveredMemories.size);
+      if (!memoryCount.hidden) {
+        memoryCount.textContent = discoveredMemories.size === total
+          ? `已集齐 ${total}/${total}` : `已发现 ${discoveredMemories.size}/${total}`;
+      }
     }
     for (const [button, active] of [[snowButton, snowEnabled], [frostButton, frostEnabled], [mirrorButton, mirrorCamera]]) {
       if (!button) continue;
@@ -299,6 +326,7 @@
       notice('请先结束录制，再切换效果。');
       return false;
     }
+    if (melodyPosition !== null) setMelody(null);
     audio.voice({ midi: 60, volume: 0, active: false });
     fingerInputRevision++;
     heldFingerNotes.clear();
@@ -317,7 +345,8 @@
     pointer.down = false;
     pointer.treeTap = null;
     setMemory(null);
-    resetSnow();
+    if (bellHits !== null) setBellGame(false);
+    else resetSnow();
     if (cameraState !== 'error' && cameraState !== 'requesting' && cameraState !== 'loading') notice();
     if (beatRequested) void setBeat(true, next);
     updateControls();
@@ -325,6 +354,8 @@
   }
 
   function positionFromEvent(event) {
+    if (pointer.down && pointer.owner !== event.pointerId) return;
+    if (pointer.treeTap && pointer.treeTap.id !== event.pointerId) return;
     const area = surface.getBoundingClientRect();
     const x = clamp((event.clientX - area.left) / area.width);
     const y = clamp((event.clientY - area.top) / area.height);
@@ -354,6 +385,41 @@
     burst = 0.92;
   }
 
+  function setMelody(position) {
+    melodyPosition = position;
+    const active = position !== null;
+    const finished = position === bellPhrase.length;
+    melodyScore.hidden = !active;
+    melodyToggle.setAttribute('aria-expanded', String(active));
+    melodyToggle.textContent = active ? '退出跟弹' : '跟弹《铃儿响叮当》';
+    melodyReplay.hidden = !finished;
+    const target = active && !finished ? bellPhrase[position] : -1;
+    fingerKeys.forEach((key, finger) => key.classList.toggle('melody-next', finger === target));
+    if (!active) return;
+    const notes = byId('melody-notes');
+    if (!notes.children.length) {
+      for (const finger of bellPhrase) {
+        const note = document.createElement('span');
+        note.textContent = fingerNotes[finger];
+        notes.appendChild(note);
+      }
+    }
+    Array.from(notes.children).forEach((note, index) => {
+      note.dataset.step = index < position ? 'played' : index === position ? 'next' : 'waiting';
+    });
+    byId('melody-count').textContent = `${position} / ${bellPhrase.length}`;
+    const repeatTip = position > 0 && bellPhrase[position - 1] === target && cameraState === 'ready' ? '，收回再伸' : '';
+    byId('melody-cue').textContent = finished ? '弹完了！可以再来一次。'
+      : `第 ${position + 1} 音 · ${fingerNotes[target]}（${fingerKeys[target].querySelector('span').textContent}）${repeatTip}`;
+  }
+
+  function matchMelody(onsets) {
+    if (melodyPosition === null || melodyPosition >= bellPhrase.length || !onsets) return;
+    const target = bellPhrase[melodyPosition];
+    if (onsets === (1 << target)) setMelody(melodyPosition + 1);
+    else byId('melody-cue').textContent = `试试单独弹 ${fingerNotes[target]}（${fingerKeys[target].querySelector('span').textContent}）· 第 ${melodyPosition + 1} 音`;
+  }
+
   async function triggerFingerKey(finger) {
     if (mode !== 'instrument' || instrumentMode !== 'fingers') return;
     const revision = fingerInputRevision;
@@ -364,6 +430,7 @@
         if (revision !== fingerInputRevision || !audio.fingerNote(pitch)) return;
       }
       keyFlashUntil[finger] = performance.now() + fingerFlashDuration;
+      matchMelody(1 << finger);
     } catch {
       if (revision === fingerInputRevision) notice('无法播放音符，请再点一次琴键。', { error: true });
     }
@@ -371,6 +438,7 @@
 
   function switchInstrumentStyle(next) {
     if (next === instrumentMode) return;
+    if (melodyPosition !== null) setMelody(null);
     instrumentMode = next;
     fingerInputRevision++;
     heldFingerNotes.clear();
@@ -388,19 +456,35 @@
     burst = 0.88;
     spreadButton.dataset.state = scattered ? 'open' : 'closed';
     spreadButton.querySelector('span').textContent = scattered ? '聚合' : '散开';
+    updateControls();
   }
 
   function setMemory(index, source = null) {
     if (memory === index && memorySource === source) return;
     memory = index;
     memorySource = source;
-    if (index !== null) lastMemory = index;
+    if (index !== null) {
+      lastMemory = index;
+      discoveredMemories.add(index);
+      const card = renderer.memories[index];
+      const progress = discoveredMemories.size === renderer.memoryCount ? '圣诞明信片已全部集齐。' : `已发现 ${discoveredMemories.size} 张。`;
+      byId('memory-narration').textContent = `${card.title}。${card.line}${progress}`;
+    } else {
+      byId('memory-narration').textContent = '';
+      pinchTarget = null;
+      if (document.activeElement === previousCard || document.activeElement === followingCard) memoryButton.focus({ preventScroll: true });
+    }
     updateControls();
   }
 
-  function nextMemory(direction = 1) {
+  function nextMemory(direction = 1, preferUnread = false) {
     const count = renderer.memoryCount;
-    if (count > 0) setMemory((lastMemory + direction + count) % count, 'pointer');
+    if (!count) return;
+    let next = (lastMemory + direction + count) % count;
+    if (preferUnread && discoveredMemories.size < count) {
+      while (discoveredMemories.has(next)) next = (next + direction + count) % count;
+    }
+    setMemory(next, 'pointer');
   }
 
   function touchTree() {
@@ -411,6 +495,8 @@
   }
 
   function resetSnow() {
+    bellInFlight = false;
+    bellFist = null;
     charge = 0;
     chargeStart = null;
     chargeLastFist = -Infinity;
@@ -419,8 +505,44 @@
     snowReset++;
   }
 
+  function setBellGame(enabled) {
+    resetSnow();
+    bellHits = enabled ? 0 : null;
+    bellGameButton.setAttribute('aria-pressed', String(enabled));
+    bellGameButton.textContent = enabled ? '退出投铃' : '雪球投铃';
+    bellScore.hidden = !enabled;
+    bellScore.textContent = enabled ? '0 / 3 · 瞄准左侧铃铛' : '';
+    resetButton.querySelector('span').textContent = enabled ? '重新投铃' : '重来';
+    if (mode !== 'video') return;
+    surface.setAttribute('aria-label', enabled ? '方向键移动准星，按住回车或空格蓄雪，松开投铃' : modes.video.surface);
+    if (enabled) {
+      Object.assign(pointer, { x: 0.5, y: 0.65, dx: 0, dy: 0, down: false });
+      startSound();
+    }
+  }
+
+  function onBellImpact(hit) {
+    if (!bellInFlight || bellHits === null) return;
+    bellInFlight = false;
+    if (hit) {
+      audio.fingerNote([79, 83, 86][bellHits]);
+      bellHits++;
+    }
+    if (bellHits === bellTargets.length) {
+      bellScore.textContent = '三只铃铛都响了';
+      resetButton.querySelector('span').textContent = '再玩一轮';
+    } else {
+      bellScore.textContent = (hit ? '命中' : '投偏了') + ' · ' + bellHits + ' / 3 · 瞄准' + bellTargets[bellHits].label + '铃铛';
+    }
+  }
+
   function fire(origin) {
-    if (charge < 0.025) return;
+    if (charge < 0.025 || bellInFlight || bellHits === bellTargets.length) return;
+    if (bellTargets[bellHits]) {
+      if (origin.cameraSpace && bellFist) origin = bellFist;
+      bellInFlight = true;
+    }
+    bellFist = null;
     const moving = performance.now() - origin.vectorAt < 425;
     launch = { x: origin.x, y: origin.y, dx: moving ? origin.dx : 0, dy: moving ? origin.dy : 0,
       cameraSpace: Boolean(origin.cameraSpace), id: ++launchId, strength: charge, active: true, pinch: 0.2 };
@@ -432,6 +554,7 @@
 
   function playFingers(left, right, now, speed) {
     const fingers = [];
+    let onsets = 0;
     for (const [hand, root] of [[left, 55], [right, 67]]) {
       if (!hand) continue;
       for (const [finger, interval] of fingerIntervals.entries()) {
@@ -444,6 +567,7 @@
         }
         if (!heldFingerNotes.has(key)) {
           if (!audio.fingerNote(root + interval)) continue;
+          onsets |= 1 << finger;
           keyFlashUntil[finger] = now + fingerFlashDuration;
         }
         heldFingerNotes.set(key, now);
@@ -451,6 +575,7 @@
     }
     // A brief tracking dropout does not replay a held chord.
     for (const [key, seen] of heldFingerNotes) if (now - seen > 140) heldFingerNotes.delete(key);
+    matchMelody(onsets);
     return { instrumentMode: 'fingers', fingers, speed };
   }
 
@@ -478,6 +603,7 @@
     charge = 0;
     chargeStart = null;
     chargeLastFist = -Infinity;
+    bellFist = null;
     if (mode === 'instrument' && instrumentMode === 'glide') {
       audio.voice({ midi: 60, volume: 0, active: false });
     }
@@ -544,31 +670,55 @@
         memoryCursor = { x: cameraHand.pinchX, y: cameraHand.pinchY };
         const hit = renderer.pickMemory?.(memoryCursor.x, memoryCursor.y);
         memoryCursor.hot = Number.isInteger(hit);
-        if (cameraHand.newPinch && memoryCursor.hot) setMemory(hit, 'camera');
+        memoryCursor.index = hit;
+        if (cameraHand.pinched && memoryCursor.hot && memory === null) {
+          if (pinchTarget !== hit) { pinchTarget = hit; pinchTargetSince = now; }
+          if (cameraHand.newPinch || (cameraHand.fresh && now - pinchTargetSince >= 150)) setMemory(hit, 'camera');
+        } else pinchTarget = null;
+      } else pinchTarget = null;
+      if (memorySource === 'camera') {
+        if (cameraHand.pinched && cameraHand.fresh) lastMemoryHold = now;
+        else if (!cameraHand.pinched && now - lastMemoryHold > 220) setMemory(null);
       }
-      if (memorySource === 'camera' && !cameraHand.pinched) setMemory(null);
       if (memory !== null) hint = memorySource === 'camera' ? '松开指尖返回' : '点击画面或按退出键返回 · 左右键翻看';
-      else if (cameraHand.active && cameraHand.pinched) hint = '在明信片上方捏合';
-      else if (scattered) hint = cameraState === 'ready' ? '握拳聚合 · 捏合查看明信片' : '再次点击聚合 · 点击明信片放大';
+      else if (cameraHand.active && cameraHand.pinched) hint = '保持捏合，移到一张明信片上';
+      else if (scattered) {
+        const target = discoveredMemories.size === renderer.memoryCount ? '明信片' : '带星光的明信片';
+        hint = cameraState === 'ready' ? `捏住${target} · 握拳收回星云` : `点击${target} · 点击空处收回星云`;
+      }
     } else if (mode === 'video') {
       if (cameraHand.active) control = { ...cameraHand, cameraSpace: true };
-      if (pointer.down) {
+      if (bellInFlight || bellHits === bellTargets.length) {
+        charge = 0;
+        chargeStart = null;
+      } else if (pointer.down) {
         charge = clamp((now - pointer.since) / 1300 + 0.09);
         control = pointer;
       } else if (cameraHand.fist) {
         chargeStart = chargeStart ?? now;
         chargeLastFist = now;
         charge = clamp((now - chargeStart) / 1300 + 0.09);
+        if (bellHits !== null) bellFist = { ...motion };
       } else if (cameraHand.open && chargeStart !== null && now - chargeLastFist < 750) {
         fire(motion);
       } else if (chargeStart !== null && now - chargeLastFist >= 750) {
         chargeStart = null;
         charge = 0;
+        bellFist = null;
+      } else if (bellFist && chargeStart !== null) {
+        control = { ...bellFist, active: true };
       }
-      if (frostEnabled && cameraHand.point && !pointer.down) frostClear = { x: cameraHand.indexX, y: cameraHand.indexY, cameraSpace: true };
-      else if (frostEnabled && !cameraHand.active && pointer.active && !pointer.down) frostClear = pointer;
-      if (launch && burst > 0.7) control = launch;
-      if (charge >= 1) hint = '蓄雪完成 · 张掌发射';
+      if (frostEnabled && bellHits === null && !pointer.down) {
+        if (cameraHand.point) frostClear = { x: cameraHand.indexX, y: cameraHand.indexY, cameraSpace: true };
+        else if (!cameraHand.active && pointer.active) frostClear = pointer;
+      }
+      if (launch && (burst > 0.7 || (bellInFlight && renderer.lastLaunchId !== launch.id))) control = launch;
+      if (bellHits === bellTargets.length) hint = '三只铃铛都响了 · 选择「再玩一轮」可重新挑战';
+      else if (bellInFlight) hint = '雪球飞出';
+      else if (bellHits !== null) hint = cameraState === 'ready' && !pointer.down
+        ? '握拳移动准星，对准铃铛后张掌'
+        : '按住铃铛，松手投球 · 也可用方向键瞄准、空格投球';
+      else if (charge >= 1) hint = pointer.down ? '蓄雪完成 · 松开发射' : '蓄雪完成 · 张掌发射';
       else if (charge > 0) hint = `正在蓄雪 · ${Math.round(charge * 100)}%`;
       else if (burst > 0.3) hint = '雪球已发射';
     } else {
@@ -584,7 +734,7 @@
       const paintDt = lastPaint ? Math.min(0.08, (now - lastPaint) / 1000) : dt;
       renderer.draw({ mode, time: now / 1000, dt: paintDt, audio: metrics, gesture: control, charge, burst, scattered, hands: cameraHand.hands,
         camera: camera.srcObject ? camera : null, intensity: 0.87, reduceMotion: reduced.matches, frostClear, instrumentMetrics,
-        memory, memoryCursor, snowEnabled, frostEnabled, mirrorCamera, snowReset });
+        memory, memoryCursor, discoveredMemories, snowEnabled, frostEnabled, mirrorCamera, snowReset, bellGame: bellHits !== null, bellTarget: bellTargets[bellHits], onBellImpact });
       paintCost += (performance.now() - started - paintCost) * 0.16;
       slowerPaint = paintCost > (slowerPaint ? 7 : 12);
       const interval = slowerPaint ? 1000 / 30 : 1000 / 60;
@@ -593,11 +743,9 @@
     }
     if (heroVisible) updateHolidayPulse(metrics, now, dt);
     burst = Math.max(0, burst - dt * 2.9);
-    if (burst === 0) launch = null;
+    if (burst === 0 && !bellInFlight) launch = null;
     if (now - lastUI > 54) {
       if (gestureStatus.textContent !== hint) gestureStatus.textContent = hint;
-      const hideHint = cameraState === 'ready' && hint === activeHints.live;
-      if (gestureStatus.hidden !== hideHint) gestureStatus.hidden = hideHint;
       if (cameraState === 'ready') {
         const count = cameraHand.hands.length;
         const status = count ? `实时 · ${count} 只手` : '实时 · 请把手移入画面';
@@ -654,15 +802,32 @@
   }
 
   for (const [index, tab] of tabs.entries()) {
-    tab.addEventListener('click', () => switchMode(tab.dataset.mode));
+    tab.addEventListener('click', () => selectMode(tab.dataset.mode));
     tab.addEventListener('keydown', (event) => {
       const keys = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 };
       const next = tabs[keys[event.key]];
       if (!next) return;
       event.preventDefault();
-      if (switchMode(next.dataset.mode)) next.focus();
+      if (selectMode(next.dataset.mode)) next.focus();
     });
   }
+  function selectMode(next) {
+    if (!switchMode(next)) return false;
+    if (window.location?.href && window.history && window.location.protocol !== 'file:') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('scene') !== next) {
+        url.searchParams.set('scene', next);
+        window.history.replaceState(window.history.state, '', url);
+      }
+    }
+    return true;
+  }
+  function restoreScene() {
+    const scene = window.location?.search && new URLSearchParams(window.location.search).get('scene');
+    if (Object.hasOwn(modes, scene)) switchMode(scene);
+  }
+  restoreScene();
+  window.addEventListener('popstate', restoreScene);
   cameraButton.addEventListener('pointerenter', prepareCamera, { once: true });
   cameraButton.addEventListener('focus', prepareCamera, { once: true });
   for (const button of shapeButtons) {
@@ -724,14 +889,36 @@
   window.addEventListener('pageshow', requestFrame);
   pads.forEach((pad, index) => pad.addEventListener('click', () => triggerPad(index)));
   fingerKeys.forEach((key, index) => key.addEventListener('click', () => { void triggerFingerKey(index); }));
+  melodyToggle.addEventListener('click', () => {
+    fingerInputRevision++;
+    if (melodyPosition !== null) setMelody(null);
+    else { startSound(); setMelody(0); }
+  });
+  melodyReplay.addEventListener('click', () => {
+    fingerInputRevision++;
+    setMelody(0);
+    melodyToggle.focus();
+  });
   instrumentButtons.forEach((button) => button.addEventListener('click', () => switchInstrumentStyle(button.dataset.instrumentStyle)));
   recordButton.addEventListener('click', () => { void toggleRecord(); });
   spreadButton.addEventListener('click', () => { setMemory(null); scatter(); });
-  memoryButton?.addEventListener('click', () => { if (memory === null) nextMemory(); else setMemory(null); });
+  memoryButton?.addEventListener('click', () => { if (memory === null) nextMemory(1, true); else setMemory(null); });
+  previousCard.addEventListener('click', () => nextMemory(-1));
+  followingCard.addEventListener('click', () => nextMemory(1));
   snowButton?.addEventListener('click', () => { snowEnabled = !snowEnabled; updateControls(); });
+  bellGameButton.addEventListener('click', (event) => {
+    setBellGame(bellHits === null);
+    if (bellHits !== null && event.detail === 0) surface.focus({ preventScroll: true });
+  });
   frostButton?.addEventListener('click', () => { frostEnabled = !frostEnabled; updateControls(); });
   mirrorButton?.addEventListener('click', () => { mirrorCamera = !mirrorCamera; resetSnow(); updateControls(); });
-  resetButton?.addEventListener('click', resetSnow);
+  resetButton?.addEventListener('click', (event) => {
+    if (bellHits === null) resetSnow();
+    else {
+      setBellGame(true);
+      if (event.detail === 0) surface.focus({ preventScroll: true });
+    }
+  });
   photoButton.addEventListener('click', () => {
     if (stage.dataset.camera !== 'on') return;
     canvas.toBlob((photo) => {
@@ -741,7 +928,7 @@
 
   surface.addEventListener('pointermove', positionFromEvent);
   surface.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || pointer.down || pointer.treeTap) return;
     positionFromEvent(event);
     if (mode === 'music') {
       pointer.treeTap = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
@@ -752,12 +939,17 @@
       return;
     }
     surface.setPointerCapture(event.pointerId);
-    Object.assign(pointer, { down: true, since: performance.now(), dx: 0, dy: 0, vectorAt: -Infinity });
+    Object.assign(pointer, { down: true, owner: event.pointerId, since: performance.now(), dx: 0, dy: 0, vectorAt: -Infinity });
     chargeStart = null;
     charge = 0;
     if (mode === 'instrument') startSound();
   });
-  surface.addEventListener('pointerleave', () => { if (!pointer.down) { pointer.active = false; pointer.treeTap = null; } });
+  surface.addEventListener('pointerleave', (event) => {
+    if (!pointer.down && (!pointer.treeTap || pointer.treeTap.id === event.pointerId)) {
+      pointer.active = false;
+      pointer.treeTap = null;
+    }
+  });
   surface.addEventListener('pointerup', (event) => {
     if (pointer.treeTap && pointer.treeTap.id === event.pointerId) {
       positionFromEvent(event);
@@ -766,26 +958,41 @@
       if (event.pointerType === 'touch') pointer.active = false;
       return;
     }
-    if (!pointer.down) return;
+    if (!pointer.down || pointer.owner !== event.pointerId) return;
     positionFromEvent(event);
     if (mode === 'video') { charge = Math.max(charge, 0.085); fire(pointer); }
     pointer.down = false;
     if (event.pointerType === 'touch') pointer.active = false;
   });
-  surface.addEventListener('pointercancel', cancelStagePointer);
-  surface.addEventListener('lostpointercapture', () => { if (pointer.down) cancelStagePointer(); });
+  const cancelPointer = (event) => {
+    if ((pointer.down && pointer.owner === event.pointerId) || pointer.treeTap?.id === event.pointerId) cancelStagePointer();
+  };
+  surface.addEventListener('pointercancel', cancelPointer);
+  surface.addEventListener('lostpointercapture', cancelPointer);
   surface.addEventListener('keydown', (event) => {
-    if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat) return;
+    if (mode === 'video' && bellTargets[bellHits]) {
+      const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      if (moves[event.key]) {
+        event.preventDefault();
+        pointer.active = true;
+        pointer.x = clamp(pointer.x + moves[event.key][0] * 0.035);
+        pointer.y = clamp(pointer.y + moves[event.key][1] * 0.035);
+        return;
+      }
+    }
+    if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat || pointer.down) return;
     event.preventDefault();
     if (mode === 'music') { if (memory !== null) setMemory(null); else scatter(); return; }
     if (mode === 'instrument' && instrumentMode === 'fingers') { void triggerFingerKey(2); return; }
-    Object.assign(pointer, { active: true, down: true, x: 0.5, y: 0.55, dx: 0, dy: 0, since: performance.now(), vectorAt: -Infinity });
+    const useAim = mode === 'video' && Boolean(bellTargets[bellHits]);
+    pointer.owner = event.key;
+    Object.assign(pointer, { active: true, down: true, x: useAim ? pointer.x : 0.5, y: useAim ? pointer.y : 0.55, dx: 0, dy: 0, since: performance.now(), vectorAt: -Infinity });
     chargeStart = null;
     charge = 0;
     if (mode === 'instrument') startSound();
   });
   surface.addEventListener('keyup', (event) => {
-    if ((event.key !== 'Enter' && event.key !== ' ') || !pointer.down) return;
+    if ((event.key !== 'Enter' && event.key !== ' ') || !pointer.down || pointer.owner !== event.key) return;
     if (mode === 'video') { charge = Math.max(charge, 0.085); fire(pointer); }
     pointer.down = false;
   });
@@ -793,7 +1000,7 @@
   document.addEventListener('keydown', (event) => {
     if (mode === 'music' && memory !== null && event.target.closest?.('#studio')) {
       if (event.key === 'Escape') { setMemory(null); return; }
-      const targetAllowsNavigation = event.target === surface || event.target === memoryButton;
+      const targetAllowsNavigation = event.target === surface || event.target === memoryButton || event.target === previousCard || event.target === followingCard;
       if (targetAllowsNavigation && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
         event.preventDefault();
         nextMemory(event.key === 'ArrowLeft' ? -1 : 1);

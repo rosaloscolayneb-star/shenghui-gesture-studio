@@ -243,7 +243,19 @@
     return sprite;
   }
 
-  function memoryCard(seed) {
+  const christmasPost = [
+    { title: "平安夜的窗灯", line: "最后一扇亮着的窗，给晚归的人。", sky: "#c38a70", stamp: "✧" },
+    { title: "雪地上的脚印", line: "两串脚印，在松树下碰了头。", sky: "#92b9c4", stamp: "❄" },
+    { title: "山谷里的铃声", line: "铃响第三下，山谷也答了一声。", sky: "#d1ad78", stamp: "♫" },
+    { title: "写给初雪的信", line: "邮票贴歪了，祝福准时到了。", sky: "#ba98ab", stamp: "✉" },
+    { title: "冰湖上的月亮", line: "今夜有两个月亮，一个藏在冰里。", sky: "#829ec0", stamp: "☾" },
+    { title: "松枝上的星", line: "最矮的树，也分到了一颗星。", sky: "#92b89a", stamp: "✦" },
+    { title: "末班圣诞列车", line: "车窗一格一格，把灯火带回家。", sky: "#bc9290", stamp: "♩" },
+    { title: "路灯下的雪", line: "只有走到灯下，才看见雪有多密。", sky: "#aa92af", stamp: "❅" },
+    { title: "屋顶的小烟囱", line: "炉火正旺，给你留了一杯热可可。", sky: "#b7a87d", stamp: "✴" },
+  ];
+
+  function memoryCard(seed, index) {
     const card = document.createElement("canvas");
     card.width = 270;
     card.height = 216;
@@ -252,7 +264,7 @@
     const random = getRandom(seed);
     const gradient = ctx.createLinearGradient(0, 0, 70, 63);
     gradient.addColorStop(0, "#182c34");
-    gradient.addColorStop(1, ["#99c9b2", "#72939d", "#baa59d", "#b1c694"][seed % 4]);
+    gradient.addColorStop(1, christmasPost[index].sky);
     ctx.fillStyle = "#e6f6e8";
     ctx.fillRect(0, 0, 90, 72);
     ctx.fillStyle = gradient;
@@ -288,6 +300,45 @@
       ctx.lineTo(x - height * 0.27, base);
       ctx.closePath();
       ctx.fill();
+    }
+    // Add one small story detail to the landscape on each print.
+    const gold = "#ffe3a0";
+    ctx.fillStyle = "#293f45";
+    if (index === 0 || index === 8) {
+      const x = index === 0 ? 51 : 28;
+      ctx.fillRect(x - 8, 44, 16, 11);
+      ctx.fillRect(x + 3, 37, 3, 9);
+      ctx.beginPath(); ctx.moveTo(x - 11, 45); ctx.lineTo(x, 36); ctx.lineTo(x + 11, 45); ctx.fill();
+      ctx.fillStyle = gold;
+      ctx.fillRect(x - 5, 47, 3, 4); ctx.fillRect(x + 2, 47, 3, 4);
+      if (index === 8) {
+        ctx.strokeStyle = "#d4cbc2";
+        ctx.beginPath(); ctx.moveTo(x + 4, 35); ctx.bezierCurveTo(x + 12, 31, x - 1, 29, x + 9, 25); ctx.stroke();
+      }
+    } else if (index === 1 || index === 4) {
+      ctx.fillStyle = index === 4 ? "#91aab5" : "#cad8d5";
+      ctx.beginPath(); ctx.ellipse(47, 51, 23, 4, -0.05, 0, TAU); ctx.fill();
+      for (let j = 0; j < 7; j++) {
+        ctx.fillStyle = index === 4 ? "#e3dcb6" : "#71868a";
+        ctx.fillRect(index === 4 ? 48 - j * 0.6 : 34 + j * 3.1, 48 + j * 0.85 + (j % 2) * 1.2, index === 4 ? 4 + j * 0.5 : 1.5, 0.7);
+      }
+    } else if (index === 2) {
+      ctx.drawImage(bellSprite(), 49, 31, 20, 20);
+    } else if (index === 3) {
+      ctx.fillRect(54, 43, 2, 12);
+      ctx.fillStyle = "#aa5853"; ctx.fillRect(49, 38, 12, 9);
+      ctx.fillStyle = gold; ctx.fillRect(51, 40, 7, 1);
+    } else if (index === 5) {
+      ctx.beginPath(); ctx.moveTo(54, 32); ctx.lineTo(44, 54); ctx.lineTo(64, 54); ctx.fill();
+      ctx.fillStyle = gold; diamond(ctx, 54, 32, 2.6, 4);
+    } else if (index === 6) {
+      ctx.fillRect(26, 45, 35, 8); ctx.fillRect(24, 52, 40, 1);
+      ctx.fillStyle = gold;
+      for (let j = 0; j < 7; j++) ctx.fillRect(29 + j * 4.3, 47, 2.6, 2.2);
+    } else {
+      ctx.fillRect(55, 32, 1.4, 22);
+      halo(ctx, 56, 33, 8, "rgba(255,210,121,.77)");
+      ctx.fillStyle = gold; ctx.fillRect(54, 31, 4, 4);
     }
     return card;
   }
@@ -517,7 +568,8 @@
       this.treeHandCtx = this.treeHandOverlay?.getContext("2d");
       this.treeHandPose = document.getElementById("tree-hand-pose");
       this.previewHands = null;
-      this.cards = Array.from({ length: 9 }, (_, seed) => memoryCard(109 + seed * 67));
+      this.memories = christmasPost;
+      this.cards = christmasPost.map((_, index) => memoryCard(109 + index * 67, index));
       this.memoryCount = this.cards.length;
       this.projectedCards = [];
       this.focusMemory = null;
@@ -605,8 +657,9 @@
       if (mode !== this.mode || snowReset !== this.snowRevision || mirrorCamera !== this.snowMirror) {
         this.wipes = [];
         this.projectile = null;
+        this.bellImpact = null;
         this.lastWipe = null;
-        this.lastLaunchId = mode === this.mode ? gesture.id ?? null : null;
+        this.lastLaunchId = null;
       }
       this.mode = mode;
       this.snowRevision = snowReset;
@@ -628,10 +681,13 @@
       ctx.fillRect(0, 0, width, height);
 
       if (mode === "video") {
-        this.videoScene({ t: motion, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera });
+        this.videoScene({ t: motion, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera,
+          bellGame: options.bellGame, bellTarget: options.bellTarget, onBellImpact: options.onBellImpact });
       } else if (mode === "instrument") {
         this.instrumentScene(motion, audio, gesture, camera, intensity, options.hands, options.instrumentMetrics, mirrorCamera);
       } else {
+        this.discoveredMemories = options.discoveredMemories;
+        this.hoveredMemory = memoryCursor?.index;
         this.updateMusicSpread(Boolean(options.scattered), dt, options.reduceMotion);
         this.musicScene(motion, audio, gesture, charge, burst, intensity, dt, options.reduceMotion);
         this.drawMemory(memory, dt, options.reduceMotion);
@@ -894,6 +950,15 @@
           ctx.shadowColor = "rgba(231,225,180,.36)";
           ctx.shadowBlur = p.size * 0.5;
           ctx.drawImage(this.cards[p.memory], -w / 2, -cardH / 2, w, cardH);
+          if (this.hoveredMemory === p.memory) {
+            ctx.globalAlpha = 1;
+            ctx.lineWidth = 2; ctx.strokeStyle = "#ffe5a3";
+            ctx.strokeRect(-w / 2 - 3, -cardH / 2 - 3, w + 6, cardH + 6);
+          } else if (fade > 0.55 && !this.discoveredMemories?.has(p.memory)) {
+            ctx.fillStyle = "#fff0bc";
+            ctx.globalAlpha = fade * (0.7 + beat * 0.3);
+            diamond(ctx, w / 2, -cardH / 2, 2.6, 4.7);
+          }
         } else if (p.index % 9 === 4) {
           const pulse = clamp(beat * 0.78 + treble * 0.55);
           const glow = p.size * (1.8 + pulse * 1.25);
@@ -951,20 +1016,49 @@
       if (!source) return;
       const easing = this.focusProgress * (2 - this.focusProgress);
       const cx = lerp(source.x, width / 2, easing);
-      const cy = lerp(source.y, height * 0.49, easing);
-      const panelWidth = Math.min(width * 0.67, height * 0.57, 360);
+      const cy = lerp(source.y, height * 0.51, easing);
+      const panelWidth = Math.min(width * 0.82, height * 0.68, 350);
       const cardWidth = lerp(source.size * 2, panelWidth, easing);
       const cardHeight = cardWidth * 0.8;
+      const captionHeight = clamp(panelWidth * 0.23, 53, 73) * easing;
       ctx.save();
       ctx.globalAlpha = this.focusProgress;
       ctx.fillStyle = "rgba(3,11,18,.69)";
       ctx.fillRect(0, 0, width, height);
       halo(ctx, cx, cy, cardWidth * 1.05, "rgba(94,147,145,.25)");
       ctx.translate(cx, cy);
-      ctx.rotate(lerp(source.twist, -0.025, easing));
+      ctx.rotate(lerp(source.twist, -0.015, easing));
       ctx.shadowColor = "rgba(21,49,35,0.75)";
       ctx.shadowBlur = 21;
-      ctx.drawImage(this.cards[this.focusMemory], -cardWidth / 2, -cardHeight / 2, cardWidth, cardHeight);
+      const top = -(cardHeight + captionHeight) / 2;
+      ctx.fillStyle = "#e6f6e8";
+      ctx.fillRect(-cardWidth / 2, top, cardWidth, cardHeight + captionHeight);
+      ctx.shadowBlur = 0;
+      ctx.drawImage(this.cards[this.focusMemory], -cardWidth / 2, top, cardWidth, cardHeight);
+      if (easing > 0.55) {
+        const { title, line, stamp } = this.memories[this.focusMemory];
+        const left = -cardWidth * 0.42;
+        const baseline = top + cardHeight + captionHeight * 0.16;
+        ctx.globalAlpha *= (easing - 0.55) / 0.45;
+        ctx.fillStyle = "#284843";
+        ctx.font = `600 ${clamp(panelWidth * 0.078, 16, 25)}px "Songti SC", "Noto Serif CJK SC", serif`;
+        ctx.fillText(title, left, baseline);
+        ctx.fillStyle = "#90613d";
+        ctx.font = `${clamp(panelWidth * 0.073, 14, 23)}px serif`;
+        ctx.textAlign = "right";
+        ctx.fillText(stamp, -left, baseline);
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#405750";
+        const bodySize = clamp(panelWidth * 0.053, 14, 17);
+        ctx.font = `${bodySize}px system-ui, sans-serif`;
+        const bodyWidth = cardWidth * 0.84;
+        const breakAt = line.indexOf("，") + 1;
+        if (breakAt && ctx.measureText(line).width > bodyWidth) {
+          const firstLine = baseline + captionHeight * 0.37;
+          ctx.fillText(line.slice(0, breakAt), left, firstLine, bodyWidth);
+          ctx.fillText(line.slice(breakAt), left, firstLine + bodySize * 1.2, bodyWidth);
+        } else ctx.fillText(line, left, baseline + captionHeight * 0.49, bodyWidth);
+      }
       ctx.restore();
     }
 
@@ -1166,7 +1260,7 @@
       }
     }
 
-    videoScene({ t, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera }) {
+    videoScene({ t, dt, audio, gesture, charge, video, camera, intensity, frostClear, snowEnabled, frostEnabled, mirrorCamera, bellGame, bellTarget, onBellImpact }) {
       const { ctx, width, height } = this;
       const media = canDraw(video) ? video : canDraw(camera) ? camera : null;
       if (media) {
@@ -1194,7 +1288,33 @@
       if (snowEnabled) this.drawSnow(t, dt, beat, bass, intensity, gesture.active ? handX / width : 0.5);
 
       ctx.globalCompositeOperation = "source-over";
-      if (heat > 0.025) this.drawSnowball(handX, handY, heat, t);
+      const targetRadius = clamp(Math.min(width, height) * 0.052, 18, 39);
+      const aimX = gesture.cameraSpace ? clamp(0.5 + (handX / width - 0.5) * 1.35, 0.04, 0.96) : clamp(x);
+      const aimY = gesture.cameraSpace ? clamp(handY / height - 0.18, 0.08, 0.87) : clamp(y);
+      const directAim = bellTarget && !gesture.cameraSpace;
+      const launchX = directAim ? (0.5 + (aimX - 0.5) / 1.35) * width : handX;
+      const launchY = directAim ? clamp(aimY + 0.18, 0.04, 0.96) * height : handY;
+      if (bellTarget) {
+        this.drawBellTarget(bellTarget.x * width, bellTarget.y * height, targetRadius, t);
+        if (gesture.active && !gesture.id && !this.projectile) {
+          const ax = aimX * width, ay = aimY * height;
+          const aligned = Math.hypot(ax - bellTarget.x * width, ay - bellTarget.y * height) <= targetRadius + this.snowballRadius(heat) * 0.35;
+          ctx.save();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = aligned ? "#a5ffcf" : "#ffedb6";
+          ctx.shadowColor = "#332216";
+          ctx.shadowBlur = 3;
+          ctx.beginPath();
+          ctx.arc(ax, ay, 8, 0, TAU);
+          ctx.moveTo(ax - 3, ay);
+          ctx.lineTo(ax + 3, ay);
+          ctx.moveTo(ax, ay - 3);
+          ctx.lineTo(ax, ay + 3);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      if (heat > 0.025) this.drawSnowball(launchX, launchY, heat, t);
       if (gesture.id && gesture.id !== this.lastLaunchId) {
         this.lastLaunchId = gesture.id;
         const end = position({ ...gesture, x: x + (gesture.dx ?? 0), y: y + (gesture.dy ?? 0) });
@@ -1204,17 +1324,60 @@
           : Math.atan2(handY - height * 0.68, handX - width * 0.5);
         const strength = clamp(gesture.strength ?? 0.1);
         const speed = Math.max(310, Math.min(width, height) * (0.95 + strength * 0.92));
-        this.projectile = { x: handX, y: handY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, radius: this.snowballRadius(strength) };
+        this.projectile = { x: launchX, y: launchY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, age: 0, radius: this.snowballRadius(strength) };
+        if (bellTarget) this.projectile.aim = { x: aimX, y: aimY, startX: launchX / width, startY: launchY / height, duration: 0.48 };
       }
-      if (this.projectile) this.drawProjectile(dt);
+      if (this.projectile) this.drawProjectile(dt, bellTarget, targetRadius, onBellImpact);
+      if (this.bellImpact) this.drawBellImpact(dt, targetRadius);
       ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = 1;
+      if (bellGame) return;
       if (frostClear) {
         const tip = position(frostClear);
         this.handMark(tip.x, tip.y, "#e8f7fa", 0.7, 8);
       } else if (gesture.active && !gesture.id && heat <= 0.025) {
         this.handMark(handX, handY, "#e8f7fa", 0.41, 9);
       }
+    }
+
+    drawBellTarget(x, y, radius, t) {
+      const { ctx } = this;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.sin(t * 2) * 0.07);
+      ctx.fillStyle = "rgba(16,35,43,.67)";
+      ctx.strokeStyle = "#efcd88";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 1.23, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.drawImage(this.bell, -radius * 1.46, -radius * 1.46, radius * 2.92, radius * 2.92);
+      ctx.restore();
+    }
+
+    drawBellImpact(dt, radius) {
+      const impact = this.bellImpact;
+      impact.age += dt;
+      const phase = clamp(impact.age / 0.52);
+      const { ctx, width, height } = this;
+      ctx.save();
+      ctx.translate(impact.x * width, impact.y * height);
+      ctx.globalAlpha = 1 - phase;
+      ctx.lineWidth = 2 * (1 - phase) + 0.5;
+      ctx.strokeStyle = impact.hit ? "#ffdc84" : "#e0f2fc";
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * (0.55 + phase * 1.5), 0, TAU);
+      ctx.stroke();
+      for (let i = 0; i < 9; i++) {
+        const angle = i * TAU / 9;
+        const distance = radius * (0.8 + phase * (1.3 + i % 3 * 0.25));
+        const size = radius * (0.28 - phase * 0.13);
+        ctx.drawImage(impact.hit ? this.sprites.gold : this.sprites.snow, Math.cos(angle) * distance - size,
+          Math.sin(angle) * distance - size + phase * phase * radius * 0.4, size * 2, size * 2);
+      }
+      ctx.restore();
+      if (phase >= 1) this.bellImpact = null;
     }
 
     drawSnow(t, dt, beat, bass, intensity, handX) {
@@ -1496,16 +1659,24 @@
       this.drawPackedSnow(x, centerY, radius, opacity, Math.sin(t * 1.88) * 0.16);
     }
 
-    drawProjectile(dt) {
+    drawProjectile(dt, bellTarget, targetRadius, onBellImpact) {
       const { ctx, projectile } = this;
-      const now = projectile.age += dt;
+      const aim = projectile.aim;
+      if (aim) {
+        projectile.x = aim.startX * this.width;
+        projectile.y = aim.startY * this.height;
+        projectile.vx = (aim.x * this.width - projectile.x) / aim.duration;
+        projectile.vy = (aim.y * this.height - projectile.y) / aim.duration - 180 * aim.duration;
+      }
+      projectile.age += dt;
+      const now = aim ? Math.min(projectile.age, aim.duration) : projectile.age;
       const x = projectile.x + projectile.vx * now;
       const y = projectile.y + projectile.vy * now + 180 * now * now;
       if (now > 1.05) {
         this.projectile = null;
         return;
       }
-      const radius = projectile.radius * (1 - now * 0.38);
+      const radius = projectile.radius * (aim ? 1 - 0.65 * now / aim.duration : 1 - now * 0.38);
       const alpha = clamp((1.05 - now) / 0.29);
       const dispersal = clamp(now / 0.46);
       this.drawSnowDust(projectile.x, projectile.y, projectile.radius * (0.83 + dispersal * 2.16),
@@ -1533,6 +1704,14 @@
       }
       ctx.globalAlpha = 1;
       this.drawPackedSnow(x, y, radius, alpha, now * (projectile.vx < 0 ? -1 : 1) * 5.4);
+      if (aim && now >= aim.duration) {
+        this.projectile = null;
+        if (bellTarget) {
+          const hit = Math.hypot(bellTarget.x * this.width - x, bellTarget.y * this.height - y) <= targetRadius + radius;
+          this.bellImpact = { x: x / this.width, y: y / this.height, age: 0, hit };
+          onBellImpact?.(hit);
+        }
+      }
     }
 
     drawInstrumentBackdrop() {
